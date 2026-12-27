@@ -8,6 +8,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Coins,
+  Fuel,
   Heart,
   Megaphone,
   Moon,
@@ -41,6 +42,8 @@ interface GameHudProps {
   onToggle360: () => void;
   onResetCamera: () => void;
   onCycleTimeOfDay: () => void;
+  onRefuel: () => void;
+  onEmergencyRefill: () => void;
   onPause: () => void;
 }
 
@@ -66,6 +69,8 @@ export function GameHud({
   onToggle360,
   onResetCamera,
   onCycleTimeOfDay,
+  onRefuel,
+  onEmergencyRefill,
   onPause,
 }: GameHudProps) {
   const bindHold = (key: 'throttle' | 'brake' | 'steerLeft' | 'steerRight' | 'hornNormal' | 'hornAir') => ({
@@ -85,6 +90,13 @@ export function GameHud({
 
   const healthColor =
     hud.patientHealth > 60 ? 'bg-emerald-500' : hud.patientHealth > 30 ? 'bg-amber-400' : 'bg-red-500';
+  const fuelPctRounded = Math.round(Math.max(0, Math.min(100, hud.fuelPct)));
+  const fuelColor =
+    hud.fuelPct > 50
+      ? 'bg-emerald-500'
+      : hud.fuelPct >= 20
+      ? 'bg-amber-400'
+      : 'bg-red-500 animate-pulse';
   const cameraLabel = hud.cameraMode === 'behind' ? 'Behind' : hud.cameraMode === 'driver' ? 'Driver' : 'Top';
 
   return (
@@ -143,6 +155,32 @@ export function GameHud({
                 <div
                   className={`h-full transition-all duration-150 ${healthColor}`}
                   style={{ width: `${Math.max(0, Math.min(100, hud.patientHealth))}%` }}
+                />
+              </div>
+            </div>
+
+            {/* Divider */}
+            <div className="w-px h-7 bg-white/15" />
+
+            {/* Diesel Fuel Gauge + Time Left */}
+            <div className="w-24 sm:w-28">
+              <div className="flex items-center justify-between text-[10px] leading-none mb-1 gap-1">
+                <span
+                  className={`flex items-center gap-0.5 font-semibold ${
+                    hud.fuelPct < 20 ? 'text-red-400' : hud.fuelPct < 50 ? 'text-amber-300' : 'text-emerald-300'
+                  }`}
+                >
+                  <Fuel className="w-3 h-3" />
+                  ডিজেল
+                </span>
+                <span className="font-display tabular-nums font-bold text-white whitespace-nowrap">
+                  {fuelPctRounded}% · {formatTimer(hud.fuelTimeLeftSec)}
+                </span>
+              </div>
+              <div className="h-2 w-full rounded-full bg-slate-800 overflow-hidden">
+                <div
+                  className={`h-full transition-all duration-150 ${fuelColor}`}
+                  style={{ width: `${fuelPctRounded}%` }}
                 />
               </div>
             </div>
@@ -284,6 +322,61 @@ export function GameHud({
               className="h-full bg-emerald-400 transition-all duration-75"
               style={{ width: `${Math.round(hud.zoneProgress * 100)}%` }}
             />
+          </div>
+        )}
+
+        {/* Petrol Pump Refuel Prompt (interactive button when parked in pump bay) */}
+        {hud.inFuelStation && (
+          <div className="pointer-events-auto flex flex-col items-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-950/94 border-2 border-emerald-400/80 shadow-[0_8px_28px_rgba(16,185,129,0.35)]">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-300">
+              <Fuel className="w-4 h-4" />
+              <span>{hud.fuelStationName ?? 'পেট্রোল পাম্প'} · ডিজেল {fuelPctRounded}%</span>
+            </div>
+            {hud.fuelPct >= 98 ? (
+              <div className="px-3 py-1 rounded-lg bg-emerald-900/70 border border-emerald-400/50 text-xs font-bold text-emerald-100">
+                ডিজেল ফুল আছে (100%)
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={onRefuel}
+                className="px-4 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-slate-950 text-xs sm:text-sm font-bold shadow cursor-pointer flex items-center gap-1.5 transition"
+              >
+                <Fuel className="w-4 h-4" />
+                <span>
+                  {totalCoins >= hud.refuelCostCoins
+                    ? `ডিজেল ফুল করুন (${hud.refuelCostCoins} টোকেন)`
+                    : totalCoins >= 5
+                    ? `ডিজেল ভরুন (${totalCoins} টোকেন)`
+                    : `টোকেন কম (${hud.refuelCostCoins} লাগবে)`}
+                </span>
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Emergency Refill when stranded at 0% outside a pump */}
+        {!hud.inFuelStation && hud.fuelPct <= 0.1 && (
+          <div className="pointer-events-auto flex flex-col items-center gap-1.5 px-4 py-2.5 rounded-xl bg-red-950/95 border-2 border-red-400 shadow-[0_8px_24px_rgba(239,68,68,0.45)]">
+            <div className="text-xs font-bold text-red-100 flex items-center gap-1.5">
+              <Fuel className="w-4 h-4 text-red-300" />
+              <span>ডিজেল শেষ! ইঞ্জিন বন্ধ</span>
+            </div>
+            <button
+              type="button"
+              onClick={onEmergencyRefill}
+              className="px-4 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 active:scale-95 text-slate-950 text-xs font-bold shadow cursor-pointer transition"
+            >
+              জরুরি ডিজেল নিন (40% · {Math.min(totalCoins, 50)} টোকেন)
+            </button>
+          </div>
+        )}
+
+        {/* Low fuel distance hint to nearest petrol pump */}
+        {!hud.inFuelStation && hud.fuelPct > 0.1 && hud.fuelPct < 25 && (
+          <div className="px-3 py-1 rounded-lg bg-amber-950/92 border border-amber-400/70 text-[11px] font-bold text-amber-200 flex items-center gap-1.5 shadow">
+            <Fuel className="w-3.5 h-3.5 text-amber-400" />
+            <span>কাছের পেট্রোল পাম্প · {hud.nearestFuelDistM}m</span>
           </div>
         )}
       </div>

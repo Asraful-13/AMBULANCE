@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import {
   BUILDINGS,
   FLYOVER_Z_LIST,
+  FUEL_STATIONS,
   HOSPITAL_DROPOFF,
   JTURN_RAMPS,
   POLICE_POSTS,
@@ -183,6 +184,41 @@ export function Minimap({ hud }: MinimapProps) {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText('H', hx, hz);
+    }
+
+    // Diesel Petrol Pump badges ('P' in bright emerald)
+    let nearestPumpIdx = 0;
+    let nearestPumpDist = Infinity;
+    for (let i = 0; i < FUEL_STATIONS.length; i++) {
+      const d = Math.hypot(FUEL_STATIONS[i].bayX - hud.playerX, FUEL_STATIONS[i].bayZ - hud.playerZ);
+      if (d < nearestPumpDist) {
+        nearestPumpDist = d;
+        nearestPumpIdx = i;
+      }
+    }
+    const maxPumpR = half - 9;
+    for (let i = 0; i < FUEL_STATIONS.length; i++) {
+      const fs = FUEL_STATIONS[i];
+      let fx = wx(fs.bayX);
+      let fz = wz(fs.bayZ);
+      const fd = Math.hypot(fx, fz);
+      const shouldClamp = hud.fuelPct < 35 && i === nearestPumpIdx && fd > maxPumpR;
+      if (shouldClamp) {
+        fx = (fx / fd) * maxPumpR;
+        fz = (fz / fd) * maxPumpR;
+      } else if (Math.abs(fx) > half + 8 || Math.abs(fz) > half + 8) {
+        continue;
+      }
+      ctx.fillStyle = '#10b981';
+      ctx.fillRect(fx - 5, fz - 5, 10, 10);
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(fx - 5, fz - 5, 10, 10);
+      ctx.fillStyle = '#fef08a';
+      ctx.font = 'bold 8px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('P', fx, fz + 0.5);
     }
 
     // Signals

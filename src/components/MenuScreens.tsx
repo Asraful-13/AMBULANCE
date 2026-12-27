@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
   Check,
   Coins,
@@ -46,13 +47,21 @@ export function MainMenu({
     <div className="fixed inset-0 z-20 flex flex-col justify-between p-5 sm:p-8 pointer-events-none">
       {/* Top row: Brand + Coins */}
       <div className="flex items-start justify-between">
-        <div className="px-4 py-2.5 rounded-xl bg-slate-950/82 border border-white/15 pointer-events-auto">
-          <div className="text-[11px] font-semibold text-red-400 tracking-wide">
-            Emergency Rescue · Stage 1 Test Build
+        <div className="px-3.5 py-2.5 rounded-2xl bg-slate-950/84 border border-white/15 flex items-center gap-3.5 pointer-events-auto shadow-xl">
+          <img
+            src="/ambulance-101-icon.jpg"
+            alt="অ্যাম্বুলেন্স ১০১"
+            referrerPolicy="no-referrer"
+            className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl object-cover border border-red-400/50 shadow-md shrink-0"
+          />
+          <div>
+            <div className="text-[11px] font-semibold text-red-400 tracking-wide">
+              Ambulance 101 · Emergency Rescue
+            </div>
+            <h1 className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-white leading-tight mt-0.5">
+              অ্যাম্বুলেন্স ১০১
+            </h1>
           </div>
-          <h1 className="font-display text-3xl sm:text-5xl font-bold tracking-tight text-white leading-none mt-1">
-            Ambulance Driver
-          </h1>
         </div>
         <div className="px-3.5 py-2 rounded-xl bg-slate-950/86 border border-white/15 flex items-center gap-2 pointer-events-auto">
           <Coins className="w-5 h-5 text-amber-400" />
@@ -551,21 +560,29 @@ export function MissionResultScreen({ result, onReplay, onMenu }: ResultScreenPr
               isWin ? 'bg-emerald-500/20 text-emerald-400' : 'bg-red-500/20 text-red-400'
             }`}
           >
-            {isWin ? <Trophy className="w-7 h-7" /> : <ShieldCheck className="w-7 h-7" />}
+            {isWin ? (
+              <Trophy className="w-7 h-7" />
+            ) : result.failReason === 'accident' ? (
+              <AlertTriangle className="w-7 h-7" />
+            ) : (
+              <ShieldCheck className="w-7 h-7" />
+            )}
           </div>
           <div>
             <div className="text-xs text-slate-400">
-              Stage {result.stage} · Level {result.level}
+              অ্যাম্বুলেন্স ১০১ · Stage {result.stage} · Level {result.level}
             </div>
             <h2 className="font-display text-2xl font-bold text-white leading-none">
-              {isWin ? 'Mission Complete' : 'Mission Failed'}
+              {isWin ? 'Mission Complete' : result.failReason === 'accident' ? 'Game Over' : 'Mission Failed'}
             </h2>
           </div>
         </div>
 
         {!isWin && (
           <p className="text-sm text-red-200 mb-3">
-            {result.failReason === 'time_up'
+            {result.failReason === 'accident'
+              ? 'অ্যাক্সিডেন্ট হয়েছে! সাবধানে চালিয়ে আবার চেষ্টা করুন।'
+              : result.failReason === 'time_up'
               ? 'Time ran out before reaching the hospital bay.'
               : 'Patient health dropped to zero due to collisions or red light penalties.'}
           </p>

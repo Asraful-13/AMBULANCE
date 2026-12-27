@@ -255,7 +255,7 @@ export interface MissionResult {
   level: number;
   title: string;
   success: boolean;
-  failReason?: 'time_up' | 'patient_lost';
+  failReason?: 'time_up' | 'patient_lost' | 'accident';
   timeTakenSec: number;
   timeLimitSec: number;
   patientHealth: number;
@@ -318,4 +318,10 @@ export interface HudSnapshot {
   isNight: boolean;
   trainX: number;
   railGatesClosed: boolean;
+  fuelPct: number;
+  fuelTimeLeftSec: number;
+  inFuelStation: boolean;
+  fuelStationName: string | null;
+  refuelCostCoins: number;
+  nearestFuelDistM: number;
 }

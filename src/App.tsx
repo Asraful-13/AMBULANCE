@@ -59,6 +59,12 @@ const INITIAL_HUD: HudSnapshot = {
   isNight: false,
   trainX: -240,
   railGatesClosed: false,
+  fuelPct: 100,
+  fuelTimeLeftSec: 118,
+  inFuelStation: false,
+  fuelStationName: null,
+  refuelCostCoins: 0,
+  nearestFuelDistM: 0,
 };
 
 export default function App() {
@@ -224,6 +230,15 @@ export default function App() {
         case 'KeyR':
           engine.resetCameraOrbit();
           break;
+        case 'KeyF':
+          if (hudFuelRef.current.inFuelStation) {
+            const spent = engine.refuelToFull(saveRef.current.coins);
+            if (spent > 0) updateSave((prev) => ({ ...prev, coins: Math.max(0, prev.coins - spent) }));
+          } else if (hudFuelRef.current.fuelPct <= 0.1) {
+            const spent = engine.emergencyRefill(saveRef.current.coins);
+            if (spent > 0) updateSave((prev) => ({ ...prev, coins: Math.max(0, prev.coins - spent) }));
+          }
+          break;
         default:
           break;
       }
@@ -267,10 +282,27 @@ export default function App() {
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
     };
-  }, [setScreen]);
+  }, [setScreen, updateSave]);
 
   const hudEngineRef = useRef(false);
   hudEngineRef.current = hud.engineOn;
+
+  const hudFuelRef = useRef({ inFuelStation: false, fuelPct: 100 });
+  hudFuelRef.current = { inFuelStation: hud.inFuelStation, fuelPct: hud.fuelPct };
+
+  const handleRefuel = useCallback(() => {
+    const spent = engineRef.current?.refuelToFull(saveRef.current.coins) ?? 0;
+    if (spent > 0) {
+      updateSave((prev) => ({ ...prev, coins: Math.max(0, prev.coins - spent) }));
+    }
+  }, [updateSave]);
+
+  const handleEmergencyRefill = useCallback(() => {
+    const spent = engineRef.current?.emergencyRefill(saveRef.current.coins) ?? 0;
+    if (spent > 0) {
+      updateSave((prev) => ({ ...prev, coins: Math.max(0, prev.coins - spent) }));
+    }
+  }, [updateSave]);
 
   const startLevel = useCallback(
     (level: LevelDefinition) => {
@@ -364,6 +396,8 @@ export default function App() {
           onToggle360={() => engineRef.current?.toggleAutoRotate360()}
           onResetCamera={() => engineRef.current?.resetCameraOrbit()}
           onCycleTimeOfDay={() => engineRef.current?.cycleTimeOfDay()}
+          onRefuel={handleRefuel}
+          onEmergencyRefill={handleEmergencyRefill}
           onPause={() => setScreen('paused')}
         />
       )}

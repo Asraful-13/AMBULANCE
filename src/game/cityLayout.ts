@@ -141,6 +141,24 @@ export interface TreePlacement {
 export const HOSPITAL_BLOCK = { x: 196, z: -340 };
 export const HOSPITAL_DROPOFF = { x: 158, z: -340, radius: 9.0 };
 
+export interface FuelStationSpec {
+  id: string;
+  name: string;
+  x: number; // canopy center X
+  z: number; // canopy center Z
+  side: 1 | -1; // +1 sits east of highway, -1 sits west of highway
+  bayX: number; // pull-in refuel stop pad X
+  bayZ: number; // pull-in refuel stop pad Z
+  radius: number;
+}
+
+// 3 spacious roadside Diesel Petrol Pumps with open highway pull-in bays
+export const FUEL_STATIONS: FuelStationSpec[] = [
+  { id: 'fuel_se', name: 'East Hwy Pump', x: 162, z: 290, side: 1, bayX: 156, bayZ: 290, radius: 9.5 },
+  { id: 'fuel_mid', name: 'Central Pump', x: 162, z: -44, side: 1, bayX: 156, bayZ: -44, radius: 9.5 },
+  { id: 'fuel_west', name: 'West Hwy Pump', x: -162, z: -32, side: -1, bayX: -156, bayZ: -32, radius: 9.5 },
+];
+
 export const INTERSECTIONS: IntersectionNode[] = [];
 ROAD_X_LINES.forEach((rx, ix) => {
   ROAD_Z_LINES.forEach((rz, iz) => {
@@ -248,6 +266,10 @@ function isProtectedZone(x: number, z: number): boolean {
   if (Math.hypot(x - -24, z - -12) < 13.0) return true;
   // Player spawn clear shoulder (143.8, 390)
   if (Math.hypot(x - 143.8, z - 390) < 12.0) return true;
+  // Petrol / Diesel pump driveways stay completely free of guardrails, barriers & trees
+  for (const fs of FUEL_STATIONS) {
+    if (Math.abs(x - fs.x) < 22 && Math.abs(z - fs.z) < 24) return true;
+  }
   return false;
 }
 
