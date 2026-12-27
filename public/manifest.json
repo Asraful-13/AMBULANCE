@@ -1,0 +1,36 @@
+{
+  "id": "/",
+  "name": "অ্যাম্বুলেন্স ১০১ (Ambulance 101)",
+  "short_name": "Ambulance101",
+  "description": "অ্যাম্বুলেন্স ১০১ — 3D emergency ambulance driving game with dense traffic, working signals, sirens, police checkpoints, flyovers, and diesel petrol pumps.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone", "fullscreen"],
+  "orientation": "landscape",
+  "background_color": "#020617",
+  "theme_color": "#dc2626",
+  "lang": "bn",
+  "dir": "ltr",
+  "categories": ["games"],
+  "icons": [
+    {
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

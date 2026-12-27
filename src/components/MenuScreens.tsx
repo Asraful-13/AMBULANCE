@@ -25,6 +25,7 @@ import {
   VEHICLE_CATALOG,
   VehicleId,
 } from '../game/types';
+import { PWAInstallButton } from './PWAInstallButton';
 
 /* ── Main Menu ──────────────────────────────────────────────────────── */
 
@@ -63,9 +64,12 @@ export function MainMenu({
             </h1>
           </div>
         </div>
-        <div className="px-3.5 py-2 rounded-xl bg-slate-950/86 border border-white/15 flex items-center gap-2 pointer-events-auto">
-          <Coins className="w-5 h-5 text-amber-400" />
-          <span className="font-display text-lg font-bold tabular-nums text-amber-300">{coins}</span>
+        <div className="flex items-center gap-2 pointer-events-auto">
+          <PWAInstallButton />
+          <div className="px-3.5 py-2 rounded-xl bg-slate-950/86 border border-white/15 flex items-center gap-2">
+            <Coins className="w-5 h-5 text-amber-400" />
+            <span className="font-display text-lg font-bold tabular-nums text-amber-300">{coins}</span>
+          </div>
         </div>
       </div>
 
