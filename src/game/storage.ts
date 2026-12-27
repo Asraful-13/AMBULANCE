@@ -1,0 +1,88 @@
+import { AMBULANCE_COLORS, SaveData, VehicleId } from './types';
+
+const STORAGE_KEY = 'ambulance_driver_save_v1';
+
+export function getDefaultSaveData(): SaveData {
+  return {
+    coins: 300,
+    unlockedLevelIds: ['s1_l1'],
+    ownedVehicles: ['ambulance_4w'],
+    selectedVehicle: 'ambulance_4w',
+    selectedColorId: AMBULANCE_COLORS[0].id,
+    bestTimes: {},
+    settings: {
+      steeringMode: 'buttons',
+      volume: 0.75,
+      muted: false,
+      steeringSensitivity: 1.0,
+      showKeyHints: true,
+    },
+  };
+}
+
+export function loadSaveData(): SaveData {
+  const defaults = getDefaultSaveData();
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw) as Partial<SaveData>;
+    const validColor = AMBULANCE_COLORS.some((c) => c.id === parsed.selectedColorId)
+      ? parsed.selectedColorId!
+      : defaults.selectedColorId;
+    const owned: VehicleId[] = Array.isArray(parsed.ownedVehicles)
+      ? Array.from(new Set(['ambulance_4w' as VehicleId, ...parsed.ownedVehicles]))
+      : defaults.ownedVehicles;
+    return {
+      coins: typeof parsed.coins === 'number' && Number.isFinite(parsed.coins) ? Math.max(0, Math.floor(parsed.coins)) : defaults.coins,
+      unlockedLevelIds: Array.isArray(parsed.unlockedLevelIds)
+        ? Array.from(new Set(['s1_l1', ...parsed.unlockedLevelIds]))
+        : defaults.unlockedLevelIds,
+      ownedVehicles: owned,
+      selectedVehicle:
+        parsed.selectedVehicle && owned.includes(parsed.selectedVehicle)
+          ? parsed.selectedVehicle
+          : 'ambulance_4w',
+      selectedColorId: validColor,
+      bestTimes: parsed.bestTimes && typeof parsed.bestTimes === 'object' ? parsed.bestTimes : {},
+      settings: {
+        steeringMode:
+          parsed.settings?.steeringMode === 'wheel' || parsed.settings?.steeringMode === 'tilt'
+            ? parsed.settings.steeringMode
+            : 'buttons',
+        volume:
+          typeof parsed.settings?.volume === 'number'
+            ? Math.min(1, Math.max(0, parsed.settings.volume))
+            : defaults.settings.volume,
+        muted: Boolean(parsed.settings?.muted),
+        steeringSensitivity:
+          typeof parsed.settings?.steeringSensitivity === 'number'
+            ? Math.min(1.5, Math.max(0.6, parsed.settings.steeringSensitivity))
+            : defaults.settings.steeringSensitivity,
+        showKeyHints:
+          typeof parsed.settings?.showKeyHints === 'boolean'
+            ? parsed.settings.showKeyHints
+            : defaults.settings.showKeyHints,
+      },
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+export function persistSaveData(data: SaveData): void {
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+  } catch {
+    // Storage quota or private mode fallback: keep in memory silently
+  }
+}
+
+export function clearSaveData(): SaveData {
+  const defaults = getDefaultSaveData();
+  try {
+    window.localStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // ignore
+  }
+  return defaults;
+}

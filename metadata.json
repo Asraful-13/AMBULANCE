@@ -1,0 +1,6 @@
+{
+  "name": "Ambulance Driver",
+  "description": "A 3D mobile-friendly emergency ambulance driving game with city traffic, working signals, sirens, garage customization, and rescue missions.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

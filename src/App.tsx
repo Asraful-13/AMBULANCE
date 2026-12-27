@@ -1,0 +1,446 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { GameHud } from './components/GameHud';
+import {
+  Garage,
+  LevelSelect,
+  MainMenu,
+  MissionResultScreen,
+  PauseMenu,
+  SettingsScreen,
+} from './components/MenuScreens';
+import { AmbulanceGameEngine } from './game/engine';
+import { clearSaveData, loadSaveData, persistSaveData } from './game/storage';
+import {
+  ControlState,
+  GameSettings,
+  GearMode,
+  HudSnapshot,
+  LEVELS,
+  LevelDefinition,
+  MissionResult,
+  SaveData,
+  ScreenId,
+  VEHICLE_CATALOG,
+  VehicleId,
+} from './game/types';
+
+const INITIAL_HUD: HudSnapshot = {
+  speedKmh: 0,
+  engineOn: false,
+  gear: 'D',
+  sirenOn: false,
+  indicator: 'off',
+  indicatorBlinkLit: false,
+  cameraMode: 'behind',
+  phase: 'to_patient',
+  timeRemainingSec: 240,
+  patientHealth: 100,
+  coinsEarnedRun: 350,
+  crashes: 0,
+  redLightsRun: 0,
+  distanceToTargetM: 0,
+  targetBearingDeg: 0,
+  zoneProgress: 0,
+  inTargetZone: false,
+  promptText: null,
+  alertText: null,
+  alertTone: null,
+  playerX: 143.8,
+  playerZ: 390,
+  playerYaw: 0,
+  targetX: -24,
+  targetZ: -12,
+  traffic: [],
+  signals: [],
+  nearestSignalState: null,
+  cameraRotated: false,
+  autoRotate360: false,
+  timeOfDayMode: 'auto',
+  isNight: false,
+  trainX: -240,
+  railGatesClosed: false,
+};
+
+export default function App() {
+  const mountRef = useRef<HTMLDivElement | null>(null);
+  const engineRef = useRef<AmbulanceGameEngine | null>(null);
+  const screenRef = useRef<ScreenId>('menu');
+  const prevScreenRef = useRef<ScreenId>('menu');
+
+  const [save, setSave] = useState<SaveData>(() => loadSaveData());
+  const [screen, setScreenState] = useState<ScreenId>('menu');
+  const [activeLevel, setActiveLevel] = useState<LevelDefinition>(LEVELS[0]);
+  const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
+  const [result, setResult] = useState<MissionResult | null>(null);
+  const [dismissRotateHint, setDismissRotateHint] = useState(false);
+  const [isPortrait, setIsPortrait] = useState(
+    () => typeof window !== 'undefined' && window.innerHeight > window.innerWidth && window.innerWidth < 768
+  );
+
+  const saveRef = useRef(save);
+  saveRef.current = save;
+
+  const setScreen = useCallback((next: ScreenId) => {
+    prevScreenRef.current = screenRef.current;
+    screenRef.current = next;
+    setScreenState(next);
+    engineRef.current?.setScreen(next);
+  }, []);
+
+  const updateSave = useCallback((updater: (prev: SaveData) => SaveData) => {
+    setSave((prev) => {
+      const next = updater(prev);
+      persistSaveData(next);
+      return next;
+    });
+  }, []);
+
+  // Initialize Three.js engine once
+  useEffect(() => {
+    const container = mountRef.current;
+    if (!container) return;
+
+    const engine = new AmbulanceGameEngine(container, {
+      onHudUpdate: (snapshot) => {
+        setHud({ ...snapshot });
+      },
+      onMissionComplete: (res) => {
+        updateSave((prev) => {
+          const prevBest = prev.bestTimes[res.levelId];
+          const isNewBest = prevBest === undefined || res.timeTakenSec < prevBest;
+          res.isNewBest = isNewBest;
+          return {
+            ...prev,
+            coins: prev.coins + res.totalCoinsEarned,
+            bestTimes: isNewBest
+              ? { ...prev.bestTimes, [res.levelId]: res.timeTakenSec }
+              : prev.bestTimes,
+          };
+        });
+        setResult({ ...res });
+        screenRef.current = 'complete';
+        setScreenState('complete');
+      },
+      onMissionFailed: (res) => {
+        setResult({ ...res });
+        screenRef.current = 'failed';
+        setScreenState('failed');
+      },
+    });
+
+    engine.setAmbulanceColor(saveRef.current.selectedColorId);
+    engine.applySettings(
+      saveRef.current.settings.volume,
+      saveRef.current.settings.muted,
+      saveRef.current.settings.steeringSensitivity
+    );
+    engineRef.current = engine;
+
+    return () => {
+      engine.dispose();
+      engineRef.current = null;
+    };
+  }, [updateSave]);
+
+  // Sync orientation hint on narrow portrait phones
+  useEffect(() => {
+    const check = () => {
+      setIsPortrait(window.innerHeight > window.innerWidth && window.innerWidth < 768);
+    };
+    window.addEventListener('resize', check);
+    window.addEventListener('orientationchange', check);
+    return () => {
+      window.removeEventListener('resize', check);
+      window.removeEventListener('orientationchange', check);
+    };
+  }, []);
+
+  // Keyboard controls for desktop testing & play
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.repeat && ['KeyE', 'KeyG', 'KeyQ', 'KeyZ', 'Digit1', 'KeyC', 'KeyP', 'Escape'].includes(e.code)) {
+        return;
+      }
+      const engine = engineRef.current;
+      if (!engine) return;
+
+      if (e.code === 'Escape' || e.code === 'KeyP') {
+        if (screenRef.current === 'playing') setScreen('paused');
+        else if (screenRef.current === 'paused') setScreen('playing');
+        return;
+      }
+
+      if (screenRef.current !== 'playing') return;
+
+      switch (e.code) {
+        case 'KeyW':
+        case 'ArrowUp':
+          e.preventDefault();
+          engine.setControl({ throttle: true });
+          break;
+        case 'KeyS':
+        case 'ArrowDown':
+        case 'Space':
+          e.preventDefault();
+          engine.setControl({ brake: true });
+          break;
+        case 'KeyA':
+        case 'ArrowLeft':
+          e.preventDefault();
+          engine.setControl({ steerLeft: true });
+          break;
+        case 'KeyD':
+        case 'ArrowRight':
+          e.preventDefault();
+          engine.setControl({ steerRight: true });
+          break;
+        case 'KeyE':
+          if (hudEngineRef.current) engine.stopEngine();
+          else engine.startEngine();
+          break;
+        case 'KeyG':
+        case 'ShiftLeft':
+        case 'ShiftRight':
+          engine.toggleGear();
+          break;
+        case 'KeyQ':
+          engine.toggleIndicator('left');
+          break;
+        case 'KeyZ':
+          engine.toggleIndicator('right');
+          break;
+        case 'Digit1':
+          engine.toggleSiren();
+          break;
+        case 'Digit2':
+          engine.setControl({ hornNormal: true });
+          break;
+        case 'Digit3':
+          engine.setControl({ hornAir: true });
+          break;
+        case 'KeyC':
+          engine.cycleCamera();
+          break;
+        case 'KeyR':
+          engine.resetCameraOrbit();
+          break;
+        default:
+          break;
+      }
+    };
+
+    const handleKeyUp = (e: KeyboardEvent) => {
+      const engine = engineRef.current;
+      if (!engine) return;
+      switch (e.code) {
+        case 'KeyW':
+        case 'ArrowUp':
+          engine.setControl({ throttle: false });
+          break;
+        case 'KeyS':
+        case 'ArrowDown':
+        case 'Space':
+          engine.setControl({ brake: false });
+          break;
+        case 'KeyA':
+        case 'ArrowLeft':
+          engine.setControl({ steerLeft: false });
+          break;
+        case 'KeyD':
+        case 'ArrowRight':
+          engine.setControl({ steerRight: false });
+          break;
+        case 'Digit2':
+          engine.setControl({ hornNormal: false });
+          break;
+        case 'Digit3':
+          engine.setControl({ hornAir: false });
+          break;
+        default:
+          break;
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('keyup', handleKeyUp);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keyup', handleKeyUp);
+    };
+  }, [setScreen]);
+
+  const hudEngineRef = useRef(false);
+  hudEngineRef.current = hud.engineOn;
+
+  const startLevel = useCallback(
+    (level: LevelDefinition) => {
+      setActiveLevel(level);
+      setResult(null);
+      screenRef.current = 'playing';
+      setScreenState('playing');
+      engineRef.current?.sound.unlock();
+      engineRef.current?.startMission(level);
+    },
+    []
+  );
+
+  const handleControl = useCallback((partial: Partial<ControlState>) => {
+    engineRef.current?.setControl(partial);
+  }, []);
+
+  const handleSelectColor = useCallback(
+    (colorId: string) => {
+      engineRef.current?.setAmbulanceColor(colorId);
+      updateSave((prev) => ({ ...prev, selectedColorId: colorId }));
+    },
+    [updateSave]
+  );
+
+  const handleBuyOrSelectVehicle = useCallback(
+    (vehicleId: VehicleId) => {
+      const item = VEHICLE_CATALOG.find((v) => v.id === vehicleId);
+      if (!item || !item.availableNow) return;
+      updateSave((prev) => {
+        if (prev.ownedVehicles.includes(vehicleId)) {
+          return { ...prev, selectedVehicle: vehicleId };
+        }
+        if (prev.coins < item.price) return prev;
+        return {
+          ...prev,
+          coins: prev.coins - item.price,
+          ownedVehicles: [...prev.ownedVehicles, vehicleId],
+          selectedVehicle: vehicleId,
+        };
+      });
+    },
+    [updateSave]
+  );
+
+  const handleUpdateSettings = useCallback(
+    (patch: Partial<GameSettings>) => {
+      updateSave((prev) => {
+        const nextSettings = { ...prev.settings, ...patch };
+        engineRef.current?.applySettings(
+          nextSettings.volume,
+          nextSettings.muted,
+          nextSettings.steeringSensitivity
+        );
+        return { ...prev, settings: nextSettings };
+      });
+    },
+    [updateSave]
+  );
+
+  const handleResetSave = useCallback(() => {
+    const fresh = clearSaveData();
+    setSave(fresh);
+    engineRef.current?.setAmbulanceColor(fresh.selectedColorId);
+    engineRef.current?.applySettings(
+      fresh.settings.volume,
+      fresh.settings.muted,
+      fresh.settings.steeringSensitivity
+    );
+  }, []);
+
+  return (
+    <div className="relative w-full h-dvh overflow-hidden bg-slate-950 touch-game">
+      {/* Dedicated isolated WebGL canvas container */}
+      <div ref={mountRef} className="fixed inset-0 w-full h-full z-0" />
+
+      {/* Active Gameplay HUD */}
+      {screen === 'playing' && (
+        <GameHud
+          hud={hud}
+          totalCoins={save.coins}
+          steeringMode={save.settings.steeringMode}
+          showKeyHints={save.settings.showKeyHints}
+          onControl={handleControl}
+          onStartEngine={() => engineRef.current?.startEngine()}
+          onStopEngine={() => engineRef.current?.stopEngine()}
+          onToggleGear={(g: GearMode) => engineRef.current?.toggleGear(g)}
+          onToggleSiren={() => engineRef.current?.toggleSiren()}
+          onToggleIndicator={(side) => engineRef.current?.toggleIndicator(side)}
+          onCycleCamera={() => engineRef.current?.cycleCamera() ?? 'behind'}
+          onToggle360={() => engineRef.current?.toggleAutoRotate360()}
+          onResetCamera={() => engineRef.current?.resetCameraOrbit()}
+          onCycleTimeOfDay={() => engineRef.current?.cycleTimeOfDay()}
+          onPause={() => setScreen('paused')}
+        />
+      )}
+
+      {/* Main Menu */}
+      {screen === 'menu' && (
+        <MainMenu
+          coins={save.coins}
+          onPlayQuick={() => startLevel(LEVELS[0])}
+          onOpenLevels={() => setScreen('levels')}
+          onOpenGarage={() => setScreen('garage')}
+          onOpenSettings={() => setScreen('settings')}
+        />
+      )}
+
+      {/* Level Select */}
+      {screen === 'levels' && (
+        <LevelSelect
+          save={save}
+          onSelectLevel={startLevel}
+          onBack={() => setScreen('menu')}
+        />
+      )}
+
+      {/* Garage (live rotating 3D ambulance + 10 colors + vehicle store) */}
+      {screen === 'garage' && (
+        <Garage
+          save={save}
+          onSelectColor={handleSelectColor}
+          onBuyOrSelectVehicle={handleBuyOrSelectVehicle}
+          onOrbitDelta={(dx, dy) => engineRef.current?.setGarageOrbitDelta(dx, dy)}
+          onBack={() => setScreen('menu')}
+        />
+      )}
+
+      {/* Settings */}
+      {screen === 'settings' && (
+        <SettingsScreen
+          settings={save.settings}
+          onUpdate={handleUpdateSettings}
+          onResetSave={handleResetSave}
+          onBack={() => setScreen(prevScreenRef.current === 'paused' ? 'paused' : 'menu')}
+        />
+      )}
+
+      {/* Pause */}
+      {screen === 'paused' && (
+        <PauseMenu
+          onResume={() => setScreen('playing')}
+          onRestart={() => startLevel(activeLevel)}
+          onOpenSettings={() => setScreen('settings')}
+          onMainMenu={() => setScreen('menu')}
+        />
+      )}
+
+      {/* Mission Complete / Failed */}
+      {(screen === 'complete' || screen === 'failed') && result && (
+        <MissionResultScreen
+          result={result}
+          onReplay={() => startLevel(activeLevel)}
+          onMenu={() => setScreen('menu')}
+        />
+      )}
+
+      {/* Friendly Landscape Recommendation on narrow portrait phones */}
+      {isPortrait && !dismissRotateHint && (
+        <div className="fixed inset-x-3 bottom-3 z-50 px-3.5 py-2.5 rounded-xl bg-slate-950/94 border border-amber-400/50 text-amber-100 text-xs flex items-center justify-between gap-3 shadow-2xl">
+          <span>Rotate your phone to landscape mode for the best driving layout.</span>
+          <button
+            type="button"
+            onClick={() => setDismissRotateHint(true)}
+            className="px-2.5 py-1 rounded bg-amber-400 text-slate-950 font-bold whitespace-nowrap cursor-pointer"
+          >
+            OK
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

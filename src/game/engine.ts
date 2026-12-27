@@ -1,0 +1,2114 @@
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { SoundEngine } from './audio';
+import {
+  BARRICADE_COLLIDERS,
+  BUILDING_COLLIDERS,
+  INTERSECTIONS,
+  LANE_OFFSET,
+  PULLOVER_OFFSET,
+  RAIL_CROSSINGS,
+  RAIL_TRACK_Z,
+  ROAD_EXTENT_X,
+  ROAD_EXTENT_Z,
+  ROAD_HALF,
+  ROAD_X_LINES,
+  ROAD_Z_LINES,
+  WORLD_BOUND_X,
+  WORLD_BOUND_Z,
+  getSignalStates,
+  getTrafficLanes,
+} from './cityLayout';
+import {
+  AmbulanceRig,
+  BuiltCityWorld,
+  SignalLightRig,
+  buildCityWorld,
+  createAmbulance4W,
+  createTrafficVehicle,
+} from './models';
+import { ProceduralTextureSet, createProceduralTextures } from './textures';
+import {
+  AMBULANCE_COLORS,
+  CameraMode,
+  ControlState,
+  GearMode,
+  HudSnapshot,
+  IndicatorState,
+  LevelDefinition,
+  MinimapSignalDot,
+  MinimapTrafficDot,
+  MissionPhase,
+  MissionResult,
+  ScreenId,
+} from './types';
+
+interface TrafficAgent {
+  id: number;
+  kind: 'car' | 'bus' | 'truck' | 'bike' | 'police';
+  mesh: THREE.Group;
+  axis: 'x' | 'z';
+  roadCoord: number;
+  dir: 1 | -1;
+  laneOffset: number;
+  currentLatOffset: number;
+  s: number; // position along travel axis
+  x: number;
+  z: number;
+  yaw: number;
+  baseSpeed: number;
+  speed: number;
+  halfLen: number;
+  halfWid: number;
+  hitCooldown: number;
+  isBraking: boolean;
+  headMat?: THREE.MeshStandardMaterial;
+  tailMat?: THREE.MeshStandardMaterial;
+  headPoolMat?: THREE.MeshBasicMaterial;
+  policeRedMat?: THREE.MeshBasicMaterial;
+  policeBlueMat?: THREE.MeshBasicMaterial;
+}
+
+const TRAFFIC_COLORS = [
+  '#dc2626',
+  '#2563eb',
+  '#f59e0b',
+  '#10b981',
+  '#e2e8f0',
+  '#475569',
+  '#8b5cf6',
+  '#0ea5e9',
+  '#f97316',
+];
+
+const BUS_COLORS = ['#f59e0b', '#0284c7', '#16a34a', '#dc2626'];
+const TRUCK_COLORS = ['#475569', '#1e40af', '#b91c1c', '#0f766e'];
+
+// Module-level scratch vectors to avoid GC pressure inside animation loop
+const _camTargetPos = new THREE.Vector3();
+const _camLookAt = new THREE.Vector3();
+const _curLookAt = new THREE.Vector3();
+const _skyDayCol = new THREE.Color(0x9ec8f2);
+const _skyNightCol = new THREE.Color(0x03060e);
+const _fogDayCol = new THREE.Color(0xc4dff7);
+const _fogNightCol = new THREE.Color(0x050914);
+const _domeDayCol = new THREE.Color(0xffffff);
+const _domeNightCol = new THREE.Color(0x050913);
+const _hemiDayCol = new THREE.Color(0xbbe0ff);
+const _hemiNightCol = new THREE.Color(0x1b2944);
+const _sunDayCol = new THREE.Color(0xfff1d6);
+const _sunNightCol = new THREE.Color(0x637fb0);
+
+function detectSoftwareGl(): boolean {
+  try {
+    const gl = document.createElement('canvas').getContext('webgl2');
+    if (!gl) return true;
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
+    const gpu = String(gl.getParameter(param));
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+  } catch {
+    return false;
+  }
+}
+
+function createSkyDome(): { mesh: THREE.Mesh; material: THREE.MeshBasicMaterial } {
+  const c = document.createElement('canvas');
+  c.width = 4;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  const grad = ctx.createLinearGradient(0, 0, 0, 256);
+  grad.addColorStop(0.0, '#1e5aa8');
+  grad.addColorStop(0.45, '#68a6e8');
+  grad.addColorStop(0.68, '#b8dcf7');
+  grad.addColorStop(0.82, '#dbeafe');
+  grad.addColorStop(1.0, '#cbd5e1');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 4, 256);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const material = new THREE.MeshBasicMaterial({ map: tex, color: 0xffffff, side: THREE.BackSide, fog: false });
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(2050, 24, 16), material);
+  return { mesh, material };
+}
+
+function normalizeAngleDiff(a: number): number {
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a < -Math.PI) a += Math.PI * 2;
+  return a;
+}
+
+interface ObbHitResult {
+  hit: boolean;
+  nx: number; // MTV pointing from B (traffic) toward A (ambulance)
+  nz: number;
+  overlap: number;
+  contactX: number;
+  contactZ: number;
+}
+
+/**
+ * Exact 2D Oriented Bounding Box (SAT) overlap test on XZ plane.
+ * Local forward = -Z, local right = +X; yaw rotates counter-clockwise around +Y.
+ */
+function testOBBOverlap(
+  ax: number, az: number, aYaw: number, aHalfWid: number, aHalfLen: number,
+  bx: number, bz: number, bYaw: number, bHalfWid: number, bHalfLen: number
+): ObbHitResult {
+  const aRx = Math.cos(aYaw);
+  const aRz = -Math.sin(aYaw);
+  const aFx = -Math.sin(aYaw);
+  const aFz = -Math.cos(aYaw);
+
+  const bRx = Math.cos(bYaw);
+  const bRz = -Math.sin(bYaw);
+  const bFx = -Math.sin(bYaw);
+  const bFz = -Math.cos(bYaw);
+
+  const dx = ax - bx;
+  const dz = az - bz;
+
+  // 4 separating axes: A right, A fwd, B right, B fwd
+  const axes: Array<[number, number]> = [
+    [aRx, aRz],
+    [aFx, aFz],
+    [bRx, bRz],
+    [bFx, bFz],
+  ];
+
+  let minOverlap = Infinity;
+  let bestNx = 0;
+  let bestNz = 0;
+
+  for (let i = 0; i < 4; i++) {
+    const ux = axes[i][0];
+    const uz = axes[i][1];
+    const ra =
+      Math.abs(aRx * ux + aRz * uz) * aHalfWid +
+      Math.abs(aFx * ux + aFz * uz) * aHalfLen;
+    const rb =
+      Math.abs(bRx * ux + bRz * uz) * bHalfWid +
+      Math.abs(bFx * ux + bFz * uz) * bHalfLen;
+    const dist = Math.abs(dx * ux + dz * uz);
+    const overlap = ra + rb - dist;
+    if (overlap <= 0) {
+      return { hit: false, nx: 0, nz: 0, overlap: 0, contactX: 0, contactZ: 0 };
+    }
+    if (overlap < minOverlap) {
+      minOverlap = overlap;
+      const sign = dx * ux + dz * uz >= 0 ? 1 : -1;
+      bestNx = ux * sign;
+      bestNz = uz * sign;
+    }
+  }
+
+  return {
+    hit: true,
+    nx: bestNx,
+    nz: bestNz,
+    overlap: minOverlap,
+    contactX: (ax + bx) * 0.5,
+    contactZ: (az + bz) * 0.5,
+  };
+}
+
+interface CrashSpark {
+  mesh: THREE.Mesh;
+  vx: number;
+  vy: number;
+  vz: number;
+  life: number;
+}
+
+export interface EngineCallbacks {
+  onHudUpdate: (snapshot: HudSnapshot) => void;
+  onMissionComplete: (result: MissionResult) => void;
+  onMissionFailed: (result: MissionResult) => void;
+}
+
+export class AmbulanceGameEngine {
+  private container: HTMLElement;
+  private callbacks: EngineCallbacks;
+  public readonly sound: SoundEngine;
+
+  private isSoftwareGl: boolean;
+  private renderer: THREE.WebGLRenderer;
+  private scene: THREE.Scene;
+  private camera: THREE.PerspectiveCamera;
+  private hemiLight: THREE.HemisphereLight;
+  private skyDomeMat: THREE.MeshBasicMaterial;
+  private sunLight: THREE.DirectionalLight;
+  private textures: ProceduralTextureSet;
+  private world: BuiltCityWorld;
+  private ambulance: AmbulanceRig;
+
+  private traffic: TrafficAgent[] = [];
+  private trafficGroup: THREE.Group;
+  private crashSparks: CrashSpark[] = [];
+
+  // Loop state
+  private frameId = 0;
+  private lastTimeMs = 0;
+  private simTimeSec = 0;
+  private hudAccumSec = 0;
+  private disposed = false;
+
+  // Day/Night cycle state
+  private timeOfDayMode: 'auto' | 'day' | 'night' = 'auto';
+  private nightFactor = 0; // 0 = bright day, 1 = night with streetlights ON
+  private dayCycleSec = 0;
+
+  // Railway crossing & animated express train state
+  private trainX = -260;
+  private railGatesClosed = false;
+  private railGateAngle = 0; // 0 = open upright, 1 = closed horizontal
+  private railBellTimer = 0;
+  private railFlashTimer = 0;
+
+  // Current UI screen & level
+  private screen: ScreenId = 'menu';
+  private activeLevel: LevelDefinition | null = null;
+  private steeringSensitivity = 1.0;
+
+  // Player physics state (local forward = -Z when yaw = 0)
+  private playerX = 143.8;
+  private playerZ = 390;
+  private playerYaw = 0; // radians; 0 faces -Z (North), +PI/2 faces -X (West), -PI/2 faces +X (East)
+  private speedMs = 0; // positive = forward, negative = reverse
+  private currentAccel = 0; // smoothed longitudinal accel for silky throttle/brake feel
+  private steerAngle = 0; // smoothed front wheel steering radians
+  private wheelSpinAngle = 0;
+  private bodyPitch = 0;
+  private bodyRoll = 0;
+  private shakeIntensity = 0;
+
+  // Vehicle systems
+  private engineOn = false;
+  private gear: GearMode = 'D';
+  private sirenOn = false;
+  private sirenFlashTimer = 0;
+  private indicator: IndicatorState = 'off';
+  private indicatorTimer = 0;
+  private indicatorLit = false;
+  private cameraMode: CameraMode = 'behind';
+  private garageOrbitAngle = 0.68;
+  private garagePitch = 0.28;
+  private garageAutoSpinPause = 0;
+
+  // Full 360° interactive camera orbit state
+  private orbitYaw = 0; // relative to vehicle heading (unbounded 360°+)
+  private orbitPitch = 0.34; // vertical tilt radians
+  private driverLookPitch = 0; // vertical tilt inside cab
+  private orbitDistScale = 1.0; // pinch/wheel zoom scale
+  private autoRotate360 = false;
+  private menuOrbitOffset = 0;
+  private menuPitch = 0.32;
+  private canvasPointers = new Map<number, { x: number; y: number }>();
+  private lastPinchDist: number | null = null;
+  private lastCanvasTapMs = 0;
+  private pointerDownPos: { x: number; y: number } | null = null;
+
+  // Input controls
+  private controls: ControlState = {
+    throttle: false,
+    brake: false,
+    steerLeft: false,
+    steerRight: false,
+    steerWheelValue: 0,
+    hornNormal: false,
+    hornAir: false,
+  };
+
+  // Mission state
+  private phase: MissionPhase = 'to_patient';
+  private timeRemainingSec = 240;
+  private missionElapsedSec = 0;
+  private patientHealth = 100;
+  private penaltyCoins = 0;
+  private crashes = 0;
+  private redLightsRun = 0;
+  private zoneProgress = 0;
+  private crashCooldown = 0;
+  private redLightCooldownMap = new Map<string, number>();
+  private lastIntersectionZoneMap = new Map<string, boolean>();
+
+  // Transient HUD toast/prompt
+  private alertText: string | null = null;
+  private alertTone: 'danger' | 'warn' | 'good' | null = null;
+  private alertTimer = 0;
+  private enginePromptTimer = 0;
+
+  // Camera smoothing
+  private camInitialized = false;
+
+  // Pre-allocated HUD payload arrays
+  private hudTrafficDots: MinimapTrafficDot[] = [];
+  private hudSignalDots: MinimapSignalDot[] = [];
+
+  constructor(container: HTMLElement, callbacks: EngineCallbacks) {
+    this.container = container;
+    this.callbacks = callbacks;
+    this.sound = new SoundEngine();
+
+    this.isSoftwareGl = detectSoftwareGl();
+
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: !this.isSoftwareGl,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.shadowMap.enabled = !this.isSoftwareGl;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
+    container.innerHTML = '';
+    container.appendChild(this.renderer.domElement);
+
+    // Scene & bright daytime coastal atmosphere (scales smoothly into dusk/night)
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(0x9ec8f2);
+    this.scene.fog = new THREE.FogExp2(0xc4dff7, 0.0014);
+
+    // Studio environment reflection (PMREM RoomEnvironment) on every device
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    pmrem.dispose();
+
+    // Camera (far plane covers the full 1.8km highway horizon & bridges)
+    const aspect = (container.clientWidth || window.innerWidth) / Math.max(1, container.clientHeight || window.innerHeight);
+    this.camera = new THREE.PerspectiveCamera(60, aspect, 0.25, 2400);
+
+    // Sky Dome
+    const sky = createSkyDome();
+    this.skyDomeMat = sky.material;
+    this.scene.add(sky.mesh);
+
+    // 3-point outdoor lighting rig (warm sun key + cool sky/earth hemisphere)
+    this.hemiLight = new THREE.HemisphereLight(0xbbe0ff, 0x6c6556, 0.95);
+    this.hemiLight.position.set(0, 120, 0);
+    this.scene.add(this.hemiLight);
+
+    this.sunLight = new THREE.DirectionalLight(0xfff1d6, 2.0);
+    this.sunLight.position.set(70, 110, 55);
+    this.sunLight.castShadow = !this.isSoftwareGl;
+    this.sunLight.shadow.mapSize.set(1024, 1024);
+    const d = 75;
+    this.sunLight.shadow.camera.left = -d;
+    this.sunLight.shadow.camera.right = d;
+    this.sunLight.shadow.camera.top = d;
+    this.sunLight.shadow.camera.bottom = -d;
+    this.sunLight.shadow.camera.near = 20;
+    this.sunLight.shadow.camera.far = 310;
+    this.sunLight.shadow.bias = -0.0005;
+    this.sunLight.shadow.normalBias = 0.04;
+    this.scene.add(this.sunLight);
+    this.scene.add(this.sunLight.target);
+
+    // Procedural textures & city world
+    this.textures = createProceduralTextures(this.renderer);
+    this.world = buildCityWorld(this.textures);
+    this.scene.add(this.world.cityGroup);
+
+    // Traffic container
+    this.trafficGroup = new THREE.Group();
+    this.scene.add(this.trafficGroup);
+
+    // Player 4-wheeler ambulance
+    const defaultColor = AMBULANCE_COLORS[0];
+    this.ambulance = createAmbulance4W(defaultColor.hex, defaultColor.accentHex, this.textures.contactShadow);
+    this.scene.add(this.ambulance.group);
+    this.ambulance.group.position.set(this.playerX, 0, this.playerZ);
+
+    // Lightweight pooled 3D crash sparks for impact feedback
+    const sparkGeo = new THREE.BoxGeometry(0.18, 0.18, 0.18);
+    const sparkColors = [0xfef08a, 0xf97316, 0xef4444, 0xffffff];
+    for (let i = 0; i < 16; i++) {
+      const m = new THREE.Mesh(
+        sparkGeo,
+        new THREE.MeshBasicMaterial({ color: sparkColors[i % sparkColors.length] })
+      );
+      m.visible = false;
+      this.scene.add(m);
+      this.crashSparks.push({ mesh: m, vx: 0, vy: 0, vz: 0, life: 0 });
+    }
+
+    // Initial light traffic for menu showcase
+    this.spawnTraffic('light');
+    this.world.patientMarker.group.position.set(-24, 0, -12);
+
+    // Pre-compile shaders on real GPUs
+    if (!this.isSoftwareGl) {
+      this.renderer.compile(this.scene, this.camera);
+    }
+
+    // Bind events
+    window.addEventListener('resize', this.handleResize);
+    const canvas = this.renderer.domElement;
+    canvas.style.touchAction = 'none';
+    canvas.addEventListener('webglcontextlost', this.handleContextLost, false);
+    canvas.addEventListener('pointerdown', this.handleCanvasPointerDown);
+    canvas.addEventListener('pointermove', this.handleCanvasPointerMove);
+    canvas.addEventListener('pointerup', this.handleCanvasPointerUp);
+    canvas.addEventListener('pointercancel', this.handleCanvasPointerUp);
+    canvas.addEventListener('wheel', this.handleCanvasWheel, { passive: false });
+
+    // Kick off render loop
+    this.lastTimeMs = performance.now();
+    this.scheduleNextFrame();
+  }
+
+  private handleCanvasPointerDown = (e: PointerEvent): void => {
+    this.sound.unlock();
+    this.canvasPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    try {
+      this.renderer.domElement.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore if capture unsupported
+    }
+    if (this.canvasPointers.size === 1) {
+      this.pointerDownPos = { x: e.clientX, y: e.clientY };
+      this.lastPinchDist = null;
+    } else if (this.canvasPointers.size === 2) {
+      const pts = Array.from(this.canvasPointers.values());
+      this.lastPinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    }
+  };
+
+  private handleCanvasPointerMove = (e: PointerEvent): void => {
+    const prev = this.canvasPointers.get(e.pointerId);
+    if (!prev) return;
+    const dx = e.clientX - prev.x;
+    const dy = e.clientY - prev.y;
+    prev.x = e.clientX;
+    prev.y = e.clientY;
+
+    if (this.canvasPointers.size === 2) {
+      const pts = Array.from(this.canvasPointers.values());
+      const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      if (this.lastPinchDist !== null && dist > 10) {
+        const ratio = this.lastPinchDist / dist;
+        this.orbitDistScale = THREE.MathUtils.clamp(this.orbitDistScale * ratio, 0.55, 2.2);
+      }
+      this.lastPinchDist = dist;
+      return;
+    }
+
+    // 1-finger or mouse drag: rotate 360° smoothly
+    this.applyOrbitDrag(dx, dy);
+  };
+
+  private handleCanvasPointerUp = (e: PointerEvent): void => {
+    this.canvasPointers.delete(e.pointerId);
+    if (this.canvasPointers.size < 2) {
+      this.lastPinchDist = null;
+    }
+    // Quick double-tap resets camera behind ambulance
+    if (this.canvasPointers.size === 0 && this.pointerDownPos && this.screen === 'playing') {
+      const moved = Math.hypot(e.clientX - this.pointerDownPos.x, e.clientY - this.pointerDownPos.y);
+      if (moved < 8) {
+        const now = performance.now();
+        if (now - this.lastCanvasTapMs < 320) {
+          this.resetCameraOrbit();
+          this.lastCanvasTapMs = 0;
+        } else {
+          this.lastCanvasTapMs = now;
+        }
+      }
+    }
+    this.pointerDownPos = null;
+  };
+
+  private handleCanvasWheel = (e: WheelEvent): void => {
+    e.preventDefault();
+    const factor = e.deltaY > 0 ? 1.08 : 0.92;
+    this.orbitDistScale = THREE.MathUtils.clamp(this.orbitDistScale * factor, 0.55, 2.2);
+  };
+
+  private applyOrbitDrag(dx: number, dy: number): void {
+    const yawSpeed = 0.0072;
+    const pitchSpeed = 0.0058;
+
+    if (this.screen === 'garage') {
+      this.garageOrbitAngle -= dx * yawSpeed * 1.15;
+      this.garagePitch = THREE.MathUtils.clamp(this.garagePitch + dy * pitchSpeed, 0.08, 1.15);
+      this.garageAutoSpinPause = 3.0;
+    } else if (this.screen === 'menu' || this.screen === 'levels' || this.screen === 'settings') {
+      this.menuOrbitOffset -= dx * yawSpeed;
+      this.menuPitch = THREE.MathUtils.clamp(this.menuPitch + dy * pitchSpeed, 0.12, 1.25);
+    } else {
+      this.autoRotate360 = false;
+      this.orbitYaw -= dx * yawSpeed;
+      if (this.cameraMode === 'driver') {
+        this.driverLookPitch = THREE.MathUtils.clamp(this.driverLookPitch - dy * pitchSpeed, -0.55, 0.72);
+      } else {
+        this.orbitPitch = THREE.MathUtils.clamp(this.orbitPitch + dy * pitchSpeed, 0.1, 1.32);
+      }
+    }
+  }
+
+  private handleContextLost = (e: Event): void => {
+    e.preventDefault();
+    cancelAnimationFrame(this.frameId);
+    window.clearTimeout(this.frameId);
+  };
+
+  private handleResize = (): void => {
+    if (this.disposed) return;
+    const w = this.container.clientWidth || window.innerWidth;
+    const h = Math.max(1, this.container.clientHeight || window.innerHeight);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(w, h);
+  };
+
+  public setScreen(screen: ScreenId): void {
+    const prev = this.screen;
+    this.screen = screen;
+    if (screen !== 'playing') {
+      this.controls.throttle = false;
+      this.controls.brake = false;
+      this.controls.steerLeft = false;
+      this.controls.steerRight = false;
+      this.controls.hornNormal = false;
+      this.controls.hornAir = false;
+      this.sound.setNormalHorn(false);
+      this.sound.setAirHorn(false);
+      if (screen !== 'paused') {
+        this.sound.setSirenOn(false);
+        this.sound.setEngineOn(false);
+      }
+    } else if (prev === 'paused') {
+      if (this.engineOn) this.sound.setEngineOn(true);
+      if (this.sirenOn) this.sound.setSirenOn(true);
+    }
+    this.camInitialized = false;
+  }
+
+  public applySettings(volume: number, muted: boolean, sensitivity: number): void {
+    this.sound.setVolume(volume, muted);
+    this.steeringSensitivity = sensitivity;
+  }
+
+  public setAmbulanceColor(colorId: string): void {
+    const opt = AMBULANCE_COLORS.find((c) => c.id === colorId) ?? AMBULANCE_COLORS[0];
+    this.ambulance.paintMaterials.forEach((m) => m.color.set(opt.hex));
+    this.ambulance.stripeMaterials.forEach((m) => m.color.set(opt.accentHex));
+  }
+
+  public startMission(level: LevelDefinition): void {
+    this.activeLevel = level;
+    this.screen = 'playing';
+
+    // Reset player at level spawn
+    this.playerX = level.startPos.x;
+    this.playerZ = level.startPos.z;
+    this.playerYaw = level.startPos.yaw;
+    this.speedMs = 0;
+    this.currentAccel = 0;
+    this.steerAngle = 0;
+    this.bodyPitch = 0;
+    this.bodyRoll = 0;
+    this.shakeIntensity = 0;
+
+    this.engineOn = false;
+    this.gear = 'D';
+    this.sirenOn = false;
+    this.indicator = 'off';
+    this.indicatorLit = false;
+    this.sound.silenceLoops();
+
+    // Reset controls
+    this.controls = {
+      throttle: false,
+      brake: false,
+      steerLeft: false,
+      steerRight: false,
+      steerWheelValue: 0,
+      hornNormal: false,
+      hornAir: false,
+    };
+
+    // Mission objective
+    this.phase = 'to_patient';
+    this.timeRemainingSec = level.timeLimitSec;
+    this.missionElapsedSec = 0;
+    this.patientHealth = 100;
+    this.penaltyCoins = 0;
+    this.crashes = 0;
+    this.redLightsRun = 0;
+    this.zoneProgress = 0;
+    this.crashCooldown = 0;
+    this.redLightCooldownMap.clear();
+    this.lastIntersectionZoneMap.clear();
+
+    // Place markers
+    this.world.patientMarker.group.position.set(level.patientPos.x, 0, level.patientPos.z);
+    this.world.patientMarker.group.visible = true;
+    this.world.hospitalMarker.ringMesh.visible = false;
+    this.world.hospitalMarker.beaconMesh.visible = false;
+
+    // Rebuild traffic for this level
+    this.spawnTraffic(level.trafficDensity === 'heavy' ? 'heavy' : 'light');
+
+    // Sync ambulance transform
+    this.syncAmbulanceVisuals(0);
+    this.camInitialized = false;
+
+    this.showAlert('Press START to ignite engine', 'good', 3.4);
+    this.pushHudSnapshot();
+  }
+
+  public setControl(partial: Partial<ControlState>): void {
+    Object.assign(this.controls, partial);
+    if (partial.hornNormal !== undefined) {
+      this.sound.setNormalHorn(this.screen === 'playing' && this.controls.hornNormal);
+    }
+    if (partial.hornAir !== undefined) {
+      this.sound.setAirHorn(this.screen === 'playing' && this.controls.hornAir);
+    }
+  }
+
+  public startEngine(): void {
+    this.sound.unlock();
+    if (!this.engineOn) {
+      this.engineOn = true;
+      this.sound.setEngineOn(true);
+      this.enginePromptTimer = 0;
+      this.showAlert('Engine started', 'good', 1.4);
+    }
+  }
+
+  public stopEngine(): void {
+    if (this.engineOn) {
+      this.engineOn = false;
+      this.sound.setEngineOn(false);
+      this.showAlert('Engine stopped', 'warn', 1.4);
+    }
+  }
+
+  public toggleGear(next?: GearMode): void {
+    const target: GearMode = next ?? (this.gear === 'D' ? 'R' : 'D');
+    if (target === this.gear) return;
+    this.gear = target;
+    // gentle braking damp when reversing gear
+    this.speedMs *= 0.25;
+  }
+
+  public toggleSiren(): void {
+    this.sound.unlock();
+    this.sirenOn = !this.sirenOn;
+    this.sound.setSirenOn(this.screen === 'playing' && this.sirenOn);
+    if (this.sirenOn) {
+      this.showAlert('Siren ON — traffic yielding', 'good', 2.0);
+    }
+  }
+
+  public toggleIndicator(side: 'left' | 'right'): void {
+    this.sound.unlock();
+    if (this.indicator === side) {
+      this.indicator = 'off';
+      this.indicatorLit = false;
+    } else {
+      this.indicator = side;
+      this.indicatorTimer = 0;
+      this.indicatorLit = true;
+      this.sound.playIndicatorTick(true);
+    }
+  }
+
+  public cycleCamera(): CameraMode {
+    const order: CameraMode[] = ['behind', 'driver', 'top'];
+    const nextIdx = (order.indexOf(this.cameraMode) + 1) % order.length;
+    this.cameraMode = order[nextIdx];
+    this.orbitYaw = 0;
+    this.driverLookPitch = 0;
+    this.autoRotate360 = false;
+    this.orbitPitch = this.cameraMode === 'top' ? 1.25 : 0.34;
+    this.orbitDistScale = 1.0;
+    this.camInitialized = false;
+    return this.cameraMode;
+  }
+
+  public resetCameraOrbit(): void {
+    this.orbitYaw = 0;
+    this.orbitPitch = this.cameraMode === 'top' ? 1.25 : 0.34;
+    this.driverLookPitch = 0;
+    this.orbitDistScale = 1.0;
+    this.autoRotate360 = false;
+    this.showAlert('Camera centered', 'good', 1.1);
+  }
+
+  public toggleAutoRotate360(): void {
+    this.autoRotate360 = !this.autoRotate360;
+    if (this.autoRotate360) {
+      if (this.cameraMode === 'driver') {
+        this.cameraMode = 'behind';
+      }
+      this.showAlert('360° auto-rotate ON · drag anytime to steer view', 'good', 2.2);
+    } else {
+      this.orbitYaw = 0;
+      this.orbitPitch = this.cameraMode === 'top' ? 1.25 : 0.34;
+      this.showAlert('Camera centered behind ambulance', 'good', 1.4);
+    }
+  }
+
+  public setGarageOrbitDelta(dxRadians: number, dyRadians = 0): void {
+    this.garageOrbitAngle += dxRadians;
+    if (dyRadians !== 0) {
+      this.garagePitch = THREE.MathUtils.clamp(this.garagePitch + dyRadians, 0.08, 1.15);
+    }
+    this.garageAutoSpinPause = 3.0;
+  }
+
+  public cycleTimeOfDay(): 'auto' | 'day' | 'night' {
+    if (this.timeOfDayMode === 'auto') {
+      this.timeOfDayMode = 'night';
+      this.showAlert('Night mode — streetlights ON', 'good', 1.8);
+    } else if (this.timeOfDayMode === 'night') {
+      this.timeOfDayMode = 'day';
+      this.showAlert('Day mode', 'good', 1.4);
+    } else {
+      this.timeOfDayMode = 'auto';
+      this.showAlert('Auto day / night cycle', 'good', 1.6);
+    }
+    this.pushHudSnapshot();
+    return this.timeOfDayMode;
+  }
+
+  private showAlert(text: string, tone: 'danger' | 'warn' | 'good', duration = 2.2): void {
+    this.alertText = text;
+    this.alertTone = tone;
+    this.alertTimer = duration;
+  }
+
+  private spawnTraffic(density: 'light' | 'heavy'): void {
+    // Clear existing traffic meshes
+    while (this.trafficGroup.children.length > 0) {
+      this.trafficGroup.remove(this.trafficGroup.children[0]);
+    }
+    this.traffic = [];
+
+    const lanes = getTrafficLanes();
+    let idCounter = 1;
+
+    const addVehicle = (
+      kind: 'car' | 'bus' | 'truck' | 'bike' | 'police',
+      axis: 'x' | 'z',
+      roadCoord: number,
+      dir: 1 | -1,
+      laneOffset: number,
+      s: number
+    ) => {
+      // Avoid spawning right on top of player spawn
+      const x = axis === 'x' ? s : roadCoord + laneOffset;
+      const z = axis === 'z' ? s : roadCoord + laneOffset;
+      if (Math.hypot(x - this.playerX, z - this.playerZ) < 18) return;
+
+      const palette = kind === 'bus' ? BUS_COLORS : kind === 'truck' ? TRUCK_COLORS : TRAFFIC_COLORS;
+      const colorHex = kind === 'police' ? '#0f172a' : palette[idCounter % palette.length];
+      const mesh = createTrafficVehicle(
+        kind,
+        colorHex,
+        this.textures.contactShadow,
+        this.textures.busDestSign,
+        this.textures.policeSideDecal
+      );
+      const yaw = axis === 'z' ? (dir === -1 ? 0 : Math.PI) : dir === 1 ? -Math.PI / 2 : Math.PI / 2;
+      mesh.position.set(x, 0, z);
+      mesh.rotation.y = yaw;
+      this.trafficGroup.add(mesh);
+
+      const dims =
+        kind === 'bus'
+          ? { len: 4.45, wid: 1.32, spd: 8.0 }
+          : kind === 'truck'
+          ? { len: 3.45, wid: 1.24, spd: 8.8 }
+          : kind === 'bike'
+          ? { len: 1.15, wid: 0.48, spd: 12.8 }
+          : kind === 'police'
+          ? { len: 2.22, wid: 1.04, spd: 12.2 }
+          : { len: 2.18, wid: 1.02, spd: 10.6 };
+
+      this.traffic.push({
+        id: idCounter++,
+        kind,
+        mesh,
+        axis,
+        roadCoord,
+        dir,
+        laneOffset,
+        currentLatOffset: laneOffset,
+        s,
+        x,
+        z,
+        yaw,
+        baseSpeed: dims.spd + (idCounter % 4) * 0.7,
+        speed: dims.spd * 0.55,
+        halfLen: dims.len,
+        halfWid: dims.wid,
+        hitCooldown: 0,
+        isBraking: false,
+        headMat: mesh.userData.headMat as THREE.MeshStandardMaterial | undefined,
+        tailMat: mesh.userData.tailMat as THREE.MeshStandardMaterial | undefined,
+        headPoolMat: mesh.userData.headPoolMat as THREE.MeshBasicMaterial | undefined,
+        policeRedMat: mesh.userData.policeRedMat as THREE.MeshBasicMaterial | undefined,
+        policeBlueMat: mesh.userData.policeBlueMat as THREE.MeshBasicMaterial | undefined,
+      });
+    };
+
+    // Dense flowing city traffic distributed across the expanded 1.8km highway & 5 E-W expressways
+    const perLaneCount = density === 'heavy' ? 12 : 9;
+    lanes.forEach((lane, lIdx) => {
+      const extent = lane.axis === 'z' ? ROAD_EXTENT_Z - 55 : ROAD_EXTENT_X - 42;
+      const span = extent * 2;
+      for (let k = 0; k < perLaneCount; k++) {
+        const jitter = ((lIdx * 37 + k * 19) % 15) - 7;
+        const s = -extent + (((lIdx * 83 + k * (span / perLaneCount) + jitter) % span) + span) % span;
+        const r = (lIdx * 3 + k) % 12;
+        const kind: TrafficAgent['kind'] =
+          r === 0 ? 'police' : r === 1 || r === 6 ? 'bus' : r === 2 || r === 7 ? 'truck' : r === 3 || r === 8 ? 'bike' : 'car';
+        addVehicle(kind, lane.axis, lane.roadCoord, lane.dir, lane.laneCenterOffset, s);
+      }
+    });
+
+    // Heavy bumper-to-bumper traffic jam queues on East Hwy, West Hwy, Central Blvd & Ring Roads!
+    const jamSpots = [
+      { axis: 'x' as const, road: 0, dir: -1 as const, lat: -LANE_OFFSET, ss: [-110, -82, -58, -36, -12, 14, 38, 62, 86, 112] },
+      { axis: 'x' as const, road: 0, dir: 1 as const, lat: LANE_OFFSET, ss: [-96, -70, -44, -18, 12, 36, 60, 84] },
+      { axis: 'z' as const, road: 140, dir: -1 as const, lat: LANE_OFFSET, ss: [620, 560, 515, 455, 320, 290, 268, 240, 212, 184, 152, 118, 86, 52, -70, -96, -122, -196, -220, -390, -430] },
+      { axis: 'z' as const, road: 140, dir: 1 as const, lat: -LANE_OFFSET, ss: [-580, -410, -210, -185, -45, -18, 32, 60, 145, 175, 290, 320, 440, 470, 540] },
+      { axis: 'z' as const, road: -140, dir: 1 as const, lat: -LANE_OFFSET, ss: [-580, -540, -200, -170, -110, -82, -54, 48, 76, 108, 165, 195, 340, 375, 425] },
+      { axis: 'z' as const, road: -140, dir: -1 as const, lat: LANE_OFFSET, ss: [580, 450, 210, 182, 82, 54, -95, -124, -310, -340] },
+      { axis: 'x' as const, road: 260, dir: 1 as const, lat: LANE_OFFSET, ss: [-85, -58, -32, -4, 24, 52, 80] },
+      { axis: 'x' as const, road: -260, dir: -1 as const, lat: -LANE_OFFSET, ss: [-92, -62, -34, 8, 36, 68, 96] },
+      { axis: 'x' as const, road: 490, dir: -1 as const, lat: -LANE_OFFSET, ss: [-90, -58, -22, 16, 50, 88] },
+      { axis: 'x' as const, road: -625, dir: 1 as const, lat: LANE_OFFSET, ss: [-88, -48, -14, 24, 62, 95] },
+    ];
+    jamSpots.forEach((j, jIdx) => {
+      j.ss.forEach((s, i) => {
+        const m = (i + jIdx) % 7;
+        const kind: TrafficAgent['kind'] =
+          m === 0 ? 'police' : m === 1 ? 'bus' : m === 2 ? 'truck' : m === 4 ? 'bike' : 'car';
+        addVehicle(kind, j.axis, j.road, j.dir, j.lat, s);
+      });
+    });
+  }
+
+  private scheduleNextFrame(): void {
+    if (this.disposed) return;
+    if (this.isSoftwareGl) {
+      this.afterDraw(this.tick);
+    } else {
+      this.frameId = requestAnimationFrame(this.tick);
+    }
+  }
+
+  private afterDraw(cb: () => void): void {
+    const gl = this.renderer.getContext() as WebGL2RenderingContext;
+    if (!gl || !gl.fenceSync) {
+      this.frameId = window.setTimeout(cb, 80);
+      return;
+    }
+    const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    gl.flush();
+    const poll = () => {
+      if (this.disposed) {
+        if (sync) gl.deleteSync(sync);
+        return;
+      }
+      const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
+      if (state === gl.UNSIGNALED) {
+        this.frameId = window.setTimeout(poll, 6);
+      } else {
+        if (sync) gl.deleteSync(sync);
+        this.frameId = window.setTimeout(cb, 80);
+      }
+    };
+    this.frameId = window.setTimeout(poll, 6);
+  }
+
+  private tick = (): void => {
+    if (this.disposed) return;
+    const now = performance.now();
+    const rawDt = (now - this.lastTimeMs) / 1000;
+    this.lastTimeMs = now;
+    const dt = Math.min(0.05, Math.max(0.001, rawDt));
+
+    if (this.screen !== 'paused') {
+      this.simTimeSec += dt;
+      this.updateDayNightCycle(dt);
+      this.updateTrafficSignals();
+      this.updateRailway(dt);
+      this.updatePoliceCheckpoints();
+      this.updateObjectiveBeacons();
+    }
+
+    if (this.screen === 'playing') {
+      this.updatePlayerPhysics(dt);
+      this.updateTrafficAI(dt);
+      this.checkCollisions();
+      this.checkRedLightViolation(dt);
+      this.updateMissionProgress(dt);
+      this.updateAlertTimers(dt);
+      this.updateCrashSparks(dt);
+      this.syncAmbulanceVisuals(dt);
+      this.sound.updateEngine(Math.abs(this.speedMs) / 24, this.controls.throttle && this.engineOn, dt);
+      this.sound.updateSiren(dt);
+    } else if (this.screen === 'menu' || this.screen === 'levels' || this.screen === 'settings') {
+      // Gentle living city background behind menu screens
+      this.updateTrafficAI(dt);
+      this.syncAmbulanceVisuals(dt);
+    } else if (this.screen === 'garage') {
+      // Keep showroom alive and gently rotate camera when user isn't dragging
+      if (this.garageAutoSpinPause > 0) {
+        this.garageAutoSpinPause -= dt;
+      } else {
+        this.garageOrbitAngle += dt * 0.28;
+      }
+      this.sirenFlashTimer += dt;
+      this.updateSirenLights(true, dt);
+    }
+
+    this.updateCamera(dt);
+    this.sunLight.position.set(this.playerX + 55, 100, this.playerZ + 45);
+    this.sunLight.target.position.set(this.playerX, 0, this.playerZ);
+
+    this.renderer.render(this.scene, this.camera);
+
+    // Throttled HUD updates (~20Hz) keep React blazing fast on phones
+    if (this.screen === 'playing') {
+      this.hudAccumSec += dt;
+      if (this.hudAccumSec >= 0.05) {
+        this.hudAccumSec = 0;
+        this.pushHudSnapshot();
+      }
+    }
+
+    this.scheduleNextFrame();
+  };
+
+  private updateDayNightCycle(dt: number): void {
+    let targetNight = 0;
+    if (this.timeOfDayMode === 'day') {
+      targetNight = 0;
+    } else if (this.timeOfDayMode === 'night') {
+      targetNight = 1;
+    } else {
+      // Smooth natural day -> dusk -> night -> dawn cycle (~100s) starting in bright daytime
+      this.dayCycleSec += dt;
+      const p = (this.dayCycleSec % 100) / 100;
+      if (p < 0.22) {
+        targetNight = 0;
+      } else if (p < 0.38) {
+        targetNight = (p - 0.22) / 0.16;
+      } else if (p < 0.76) {
+        targetNight = 1;
+      } else if (p < 0.92) {
+        targetNight = 1 - (p - 0.76) / 0.16;
+      } else {
+        targetNight = 0;
+      }
+    }
+
+    this.nightFactor = THREE.MathUtils.damp(this.nightFactor, targetNight, 1.8, dt);
+    const nf = this.nightFactor;
+
+    // Atmosphere & lights: rich dark night so soft streetlight pools & headlights stand out warmly
+    (this.scene.background as THREE.Color).lerpColors(_skyDayCol, _skyNightCol, nf);
+    const fog = this.scene.fog as THREE.FogExp2;
+    fog.color.lerpColors(_fogDayCol, _fogNightCol, nf);
+    fog.density = THREE.MathUtils.lerp(0.0014, 0.0023, nf);
+    this.skyDomeMat.color.lerpColors(_domeDayCol, _domeNightCol, nf);
+
+    // Lower PMREM room bounce at night so darkness actually looks dark!
+    this.scene.environmentIntensity = THREE.MathUtils.lerp(1.0, 0.14, nf);
+
+    this.hemiLight.color.lerpColors(_hemiDayCol, _hemiNightCol, nf);
+    this.hemiLight.intensity = THREE.MathUtils.lerp(0.95, 0.16, nf);
+
+    this.sunLight.color.lerpColors(_sunDayCol, _sunNightCol, nf);
+    this.sunLight.intensity = THREE.MathUtils.lerp(2.0, 0.13, nf);
+    this.renderer.toneMappingExposure = THREE.MathUtils.lerp(1.08, 1.12, nf);
+
+    // Streetlights: bright LED bulb, soft bulb halo (no triangle!), and warm glowing asphalt pool
+    const nr = this.world.nightRig;
+    nr.streetLampMat.emissiveIntensity = THREE.MathUtils.lerp(0.2, 4.8, nf);
+    nr.streetConeMat.opacity = THREE.MathUtils.lerp(0.0, 0.65, nf);
+    nr.streetPoolMat.opacity = THREE.MathUtils.lerp(0.0, 0.88, nf);
+    for (let i = 0; i < nr.windowMats.length; i++) {
+      nr.windowMats[i].emissiveIntensity = THREE.MathUtils.lerp(0.0, 1.15, nf);
+    }
+
+    // Ambulance headlights: soft feathered ground pool + lens halo + real SpotLight & near fill
+    this.ambulance.headlightMat.emissiveIntensity = THREE.MathUtils.lerp(1.3, 5.0, nf);
+    const beamMat = this.ambulance.headlightBeams.userData.beamMat as THREE.MeshBasicMaterial | undefined;
+    const bulbGlowMat = this.ambulance.headlightBeams.userData.bulbGlowMat as THREE.MeshBasicMaterial | undefined;
+    const headSpot = this.ambulance.headlightBeams.userData.headSpot as THREE.SpotLight | undefined;
+    const headFill = this.ambulance.headlightBeams.userData.headFill as THREE.PointLight | undefined;
+    if (beamMat) beamMat.opacity = THREE.MathUtils.lerp(0.0, 0.56, nf);
+    if (bulbGlowMat) bulbGlowMat.opacity = THREE.MathUtils.lerp(0.0, 0.72, nf);
+    if (headSpot) headSpot.intensity = THREE.MathUtils.lerp(0.0, 18.0, nf);
+    if (headFill) headFill.intensity = THREE.MathUtils.lerp(0.0, 5.5, nf);
+    this.ambulance.headlightBeams.visible = nf > 0.05;
+  }
+
+  private updateTrafficSignals(): void {
+    for (const node of INTERSECTIONS) {
+      const rigs = this.world.signalMap.get(node.id);
+      if (!rigs) continue;
+      const states = getSignalStates(node, this.simTimeSec);
+      this.applySignalRigs(rigs.nsRigs, states.nsState);
+      this.applySignalRigs(rigs.ewRigs, states.ewState);
+    }
+  }
+
+  private applySignalRigs(rigs: SignalLightRig[], state: 'green' | 'yellow' | 'red'): void {
+    const isStop = state === 'red';
+    const isYellow = state === 'yellow';
+    const isGreen = state === 'green';
+    // Unmistakable deep tone-unmapped train-style signals: ONLY the active aspect lights up!
+    const rHex = isStop ? 0xff0a0a : 0x2a0404;
+    const yHex = isYellow ? 0xffaa00 : 0x291c02;
+    const gHex = isGreen ? 0x00d948 : 0x032610;
+    for (let i = 0; i < rigs.length; i++) {
+      const rig = rigs[i];
+      rig.redMat.color.setHex(rHex);
+      rig.yellowMat.color.setHex(yHex);
+      rig.greenMat.color.setHex(gHex);
+      if (rig.stopHalo) rig.stopHalo.visible = isStop;
+      if (rig.stopHaloOuter) rig.stopHaloOuter.visible = isStop;
+      if (rig.yellowHalo) rig.yellowHalo.visible = isYellow;
+      if (rig.greenHalo) rig.greenHalo.visible = isGreen;
+    }
+  }
+
+  private updateRailway(dt: number): void {
+    const rig = this.world.railRig;
+    // Advance express passenger train West -> East
+    this.trainX += 24 * dt;
+    if (this.trainX > 440) {
+      this.trainX = -440;
+    }
+    rig.trainGroup.position.x = this.trainX;
+
+    // Train spans [trainX - 48, trainX + 48] along X
+    const trainHead = this.trainX + 48;
+    const trainTail = this.trainX - 48;
+
+    let shouldClose = false;
+    let nearestCrossingDist = Infinity;
+    for (let i = 0; i < RAIL_CROSSINGS.length; i++) {
+      const c = RAIL_CROSSINGS[i];
+      if (trainHead >= c.x - 105 && trainTail <= c.x + 28) {
+        shouldClose = true;
+      }
+      const d = Math.hypot(this.playerX - c.x, this.playerZ - c.z);
+      if (d < nearestCrossingDist) nearestCrossingDist = d;
+    }
+
+    this.railGatesClosed = shouldClose;
+    this.railGateAngle = THREE.MathUtils.damp(this.railGateAngle, shouldClose ? 1.0 : 0.0, 2.8, dt);
+
+    // Alternating deep crimson flashing lamps when crossing is active
+    this.railFlashTimer += dt * 4.5;
+    const flashLeft = Math.sin(this.railFlashTimer * Math.PI) > 0;
+
+    for (let i = 0; i < rig.gates.length; i++) {
+      const g = rig.gates[i];
+      // Local +Y boom swings smoothly down across the highway lanes (+PI/2 from post perspective)
+      g.armPivot.rotation.z = this.railGateAngle * (Math.PI / 2);
+      if (shouldClose || this.railGateAngle > 0.15) {
+        g.lightL.color.setHex(flashLeft ? 0xff0a0a : 0x260404);
+        g.lightR.color.setHex(flashLeft ? 0x260404 : 0xff0a0a);
+      } else {
+        g.lightL.color.setHex(0x260404);
+        g.lightR.color.setHex(0x260404);
+      }
+    }
+
+    // Play classic metallic crossing bell when player is close to an active gate
+    if (shouldClose && this.screen === 'playing' && nearestCrossingDist < 95) {
+      this.railBellTimer -= dt;
+      if (this.railBellTimer <= 0) {
+        this.railBellTimer = 0.55;
+        const vol = Math.max(0.18, 1.0 - nearestCrossingDist / 95);
+        this.sound.playRailBell(vol);
+      }
+    } else {
+      this.railBellTimer = 0;
+    }
+
+    // Warm passenger coach windows illuminate smoothly at night
+    rig.trainWindowMat.emissiveIntensity = THREE.MathUtils.lerp(0.0, 1.25, this.nightFactor);
+  }
+
+  private updatePoliceCheckpoints(): void {
+    const pr = this.world.policeRig;
+    const flash = Math.sin(this.simTimeSec * 12.0) > 0;
+    const redHex = flash ? 0xff0022 : 0x2b0308;
+    const blueHex = flash ? 0x03132b : 0x0077ff;
+    for (let i = 0; i < pr.redMats.length; i++) {
+      pr.redMats[i].color.setHex(redHex);
+    }
+    for (let i = 0; i < pr.blueMats.length; i++) {
+      pr.blueMats[i].color.setHex(blueHex);
+    }
+    for (let i = 0; i < pr.officerArms.length; i++) {
+      pr.officerArms[i].rotation.z = -1.6 + Math.sin(this.simTimeSec * 5.2 + i * 1.1) * 0.55;
+    }
+  }
+
+  private updateObjectiveBeacons(): void {
+    const pulse = 0.5 + 0.5 * Math.sin(this.simTimeSec * 4.2);
+    if (this.world.patientMarker.group.visible) {
+      this.world.patientMarker.ringMesh.scale.setScalar(0.92 + pulse * 0.14);
+      (this.world.patientMarker.beaconMesh.material as THREE.MeshBasicMaterial).opacity = 0.14 + pulse * 0.14;
+      // Helper waves enthusiastically
+      this.world.patientMarker.armL.rotation.z = 0.25 + Math.sin(this.simTimeSec * 6.5) * 0.35;
+      this.world.patientMarker.armR.rotation.z = -0.25 - Math.sin(this.simTimeSec * 6.5 + 0.6) * 0.35;
+    }
+    if (this.world.hospitalMarker.ringMesh.visible) {
+      this.world.hospitalMarker.ringMesh.scale.setScalar(0.94 + pulse * 0.12);
+      (this.world.hospitalMarker.beaconMesh.material as THREE.MeshBasicMaterial).opacity = 0.15 + pulse * 0.15;
+    }
+  }
+
+  private updatePlayerPhysics(dt: number): void {
+    // Steering input combines buttons or touch steering wheel
+    let steerInput = 0;
+    if (this.controls.steerLeft) steerInput -= 1;
+    if (this.controls.steerRight) steerInput += 1;
+    if (Math.abs(this.controls.steerWheelValue) > 0.02) {
+      steerInput = this.controls.steerWheelValue;
+    }
+    steerInput = Math.max(-1, Math.min(1, steerInput * this.steeringSensitivity));
+
+    const targetWheelAngle = -steerInput * 0.52; // +angle turns left (+yaw)
+    this.steerAngle = THREE.MathUtils.damp(this.steerAngle, targetWheelAngle, 9.5, dt);
+
+    // Smooth, realistic heavy-vehicle Acceleration, Coasting & Braking
+    const maxForwardMs = 23.0; // ~83 km/h
+    const maxReverseMs = 8.5; // ~31 km/h
+    const absSpeed = Math.abs(this.speedMs);
+    const speedRatio = Math.min(1, absSpeed / maxForwardMs);
+    // Gentle launch & gradual pull up to top speed (never jumps abruptly)
+    const accelRate = THREE.MathUtils.lerp(3.6, 1.65, speedRatio);
+    // Progressive smooth braking (firmer at highway speed, soft cushion near 0)
+    const brakeRate = THREE.MathUtils.lerp(3.2, 7.2, Math.min(1, absSpeed / 12.0));
+    // Slow natural rolling/engine coasting deceleration when gas is released
+    const dragRate = 1.45;
+
+    if (this.controls.throttle && !this.engineOn) {
+      this.enginePromptTimer += dt;
+      if (this.enginePromptTimer > 0.45) {
+        this.enginePromptTimer = 0;
+        this.showAlert('Tap START to start engine!', 'warn', 1.6);
+      }
+    }
+
+    let desiredAccel = 0;
+    if (this.engineOn && this.controls.throttle && !this.controls.brake) {
+      const dir = this.gear === 'D' ? 1 : -1;
+      desiredAccel = dir * accelRate;
+      this.currentAccel = THREE.MathUtils.damp(this.currentAccel, desiredAccel, 3.6, dt);
+      this.speedMs += this.currentAccel * dt;
+    } else if (this.controls.brake) {
+      if (absSpeed < 0.18) {
+        this.speedMs = 0;
+        this.currentAccel = THREE.MathUtils.damp(this.currentAccel, 0, 8.0, dt);
+      } else {
+        const s = Math.sign(this.speedMs);
+        desiredAccel = -s * brakeRate;
+        this.currentAccel = THREE.MathUtils.damp(this.currentAccel, desiredAccel, 4.2, dt);
+        this.speedMs += this.currentAccel * dt;
+        if (Math.sign(this.speedMs) !== s) {
+          this.speedMs = 0;
+          this.currentAccel = 0;
+        }
+      }
+    } else {
+      // Smooth gradual coasting deceleration
+      this.currentAccel = THREE.MathUtils.damp(this.currentAccel, 0, 4.5, dt);
+      if (absSpeed < dragRate * dt) {
+        this.speedMs = 0;
+      } else {
+        this.speedMs -= Math.sign(this.speedMs) * dragRate * dt;
+      }
+    }
+    const accelApplied = this.currentAccel;
+
+    // Clamp speeds
+    if (this.gear === 'D') {
+      this.speedMs = Math.max(-maxReverseMs * 0.3, Math.min(maxForwardMs, this.speedMs));
+    } else {
+      this.speedMs = Math.max(-maxReverseMs, Math.min(maxForwardMs * 0.3, this.speedMs));
+    }
+
+    // Bicycle-model turning (responsive even at low speeds for city parking)
+    const speedFactor = Math.min(1, Math.abs(this.speedMs) / 4.2);
+    const turnRate = (this.speedMs >= 0 ? 1 : -1) * Math.sin(this.steerAngle) * 2.55 * speedFactor * (1 - Math.min(0.32, Math.abs(this.speedMs) / 60));
+    this.playerYaw += turnRate * dt;
+
+    // Move along local -Z forward vector
+    const fwdX = -Math.sin(this.playerYaw);
+    const fwdZ = -Math.cos(this.playerYaw);
+    this.playerX += fwdX * this.speedMs * dt;
+    this.playerZ += fwdZ * this.speedMs * dt;
+
+    // Keep inside rectangular perimeter guardrails
+    const padX = WORLD_BOUND_X - 2.6;
+    const padZ = WORLD_BOUND_Z - 2.6;
+    if (this.playerX < -padX) { this.playerX = -padX; this.speedMs *= 0.4; }
+    if (this.playerX > padX) { this.playerX = padX; this.speedMs *= 0.4; }
+    if (this.playerZ < -padZ) { this.playerZ = -padZ; this.speedMs *= 0.4; }
+    if (this.playerZ > padZ) { this.playerZ = padZ; this.speedMs *= 0.4; }
+
+    // Wheel spin & subtle suspension pitch/roll
+    this.wheelSpinAngle -= (this.speedMs / 0.42) * dt;
+    const targetPitch = -THREE.MathUtils.clamp(accelApplied * 0.0032, -0.055, 0.055);
+    const targetRoll = THREE.MathUtils.clamp(-turnRate * Math.abs(this.speedMs) * 0.0028, -0.075, 0.075);
+    this.bodyPitch = THREE.MathUtils.damp(this.bodyPitch, targetPitch, 8, dt);
+    this.bodyRoll = THREE.MathUtils.damp(this.bodyRoll, targetRoll, 8, dt);
+
+    // Indicator blink timer & audio tick
+    if (this.indicator !== 'off') {
+      this.indicatorTimer += dt;
+      if (this.indicatorTimer >= 0.42) {
+        this.indicatorTimer = 0;
+        this.indicatorLit = !this.indicatorLit;
+        this.sound.playIndicatorTick(this.indicatorLit);
+      }
+    }
+
+    // Siren lightbar timer
+    if (this.sirenOn) {
+      this.sirenFlashTimer += dt * 7.5;
+    }
+
+    if (this.crashCooldown > 0) this.crashCooldown -= dt;
+    if (this.shakeIntensity > 0) this.shakeIntensity = Math.max(0, this.shakeIntensity - dt * 2.4);
+  }
+
+  private syncAmbulanceVisuals(dt: number): void {
+    this.ambulance.group.position.set(this.playerX, 0, this.playerZ);
+    this.ambulance.group.rotation.y = this.playerYaw;
+    this.ambulance.bodyPivot.rotation.x = this.bodyPitch;
+    this.ambulance.bodyPivot.rotation.z = this.bodyRoll;
+
+    // Spin wheels & steer front wheels
+    for (let i = 0; i < this.ambulance.wheelsSpin.length; i++) {
+      this.ambulance.wheelsSpin[i].rotation.x = this.wheelSpinAngle;
+    }
+    for (let i = 0; i < this.ambulance.frontSteerPivots.length; i++) {
+      this.ambulance.frontSteerPivots[i].rotation.y = this.steerAngle;
+    }
+    // Steering wheel inside cab turns noticeably
+    this.ambulance.steeringWheel.rotation.z = this.steerAngle * 3.4;
+
+    // Brake & reverse lights
+    this.ambulance.brakeLightMat.emissiveIntensity = this.controls.brake ? 2.6 : 0.35;
+    this.ambulance.reverseLightMat.emissiveIntensity = this.gear === 'R' ? 2.2 : 0.0;
+
+    // Left / right indicator lamps
+    this.ambulance.leftBlinkMat.emissiveIntensity = this.indicator === 'left' && this.indicatorLit ? 3.2 : 0.0;
+    this.ambulance.rightBlinkMat.emissiveIntensity = this.indicator === 'right' && this.indicatorLit ? 3.2 : 0.0;
+
+    // Siren lights
+    this.updateSirenLights(this.sirenOn, dt);
+  }
+
+  private updateSirenLights(active: boolean, _dt: number): void {
+    // Billboard the aviation red strobe halo cleanly toward the camera from any 360° angle
+    this.ambulance.sirenBeaconHaloMesh.lookAt(this.camera.position);
+
+    if (!active) {
+      this.ambulance.sirenRedMat.color.setHex(0x520404);
+      this.ambulance.sirenBlueMat.color.setHex(0x520404);
+      this.ambulance.sirenLightRed.intensity = 0;
+      this.ambulance.sirenLightBlue.intensity = 0;
+      this.ambulance.sirenSpotPoolMat.opacity = 0;
+      this.ambulance.sirenBeaconHaloMat.opacity = 0;
+      return;
+    }
+
+    // Authentic aviation / flight-style deep crimson double-pulse anti-collision flash!
+    const cycle = (this.sirenFlashTimer * 0.42) % 1.0;
+    const pulseA = cycle < 0.18 ? 1.0 : 0.0;
+    const pulseB = cycle > 0.28 && cycle < 0.46 ? 1.0 : 0.0;
+    const strongFlash = Math.max(pulseA, pulseB);
+    const sideAlt = cycle < 0.5;
+
+    // Pure deep crimson red (#ff0000) — NEVER washed pink or orange thanks to toneMapped: false!
+    this.ambulance.sirenRedMat.color.setHex(strongFlash > 0.5 || sideAlt ? 0xff0000 : 0x4a0000);
+    this.ambulance.sirenBlueMat.color.setHex(strongFlash > 0.5 || !sideAlt ? 0xff0000 : 0x4a0000);
+
+    // Huge aviation roof strobe halo visible across the entire highway
+    this.ambulance.sirenBeaconHaloMat.opacity = strongFlash > 0.5 ? 0.92 : 0.24;
+    const sScale = strongFlash > 0.5 ? 1.15 : 0.72;
+    this.ambulance.sirenBeaconHaloMesh.scale.setScalar(sScale);
+
+    // Vivid deep-red spot area projected across the road around & ahead of the ambulance!
+    const dayOpacity = strongFlash > 0.5 ? 0.34 : 0.14;
+    const nightOpacity = strongFlash > 0.5 ? 0.78 : 0.34;
+    this.ambulance.sirenSpotPoolMat.opacity = THREE.MathUtils.lerp(dayOpacity, nightOpacity, this.nightFactor);
+
+    // Real deep-red PointLights illuminating the asphalt, nearby cars, blockers & building walls red!
+    const boost = THREE.MathUtils.lerp(18, 42, this.nightFactor);
+    this.ambulance.sirenLightRed.intensity = strongFlash > 0.5 ? boost : boost * 0.28;
+    this.ambulance.sirenLightBlue.intensity = sideAlt ? boost * 0.25 : boost * 0.65;
+  }
+
+  private updateTrafficAI(dt: number): void {
+    const emergencyAlert = this.screen === 'playing' && (this.sirenOn || this.controls.hornAir);
+    const ambHalfLen = 2.95;
+
+    for (let i = 0; i < this.traffic.length; i++) {
+      const v = this.traffic[i];
+      if (v.hitCooldown > 0) v.hitCooldown -= dt;
+
+      let targetSpeed = v.baseSpeed;
+      let targetLatOffset = v.laneOffset;
+      let shouldBrake = false;
+      if (v.hitCooldown > 0.3) {
+        targetSpeed = 0;
+        shouldBrake = true;
+      }
+
+      const vFwdX = -Math.sin(v.yaw);
+      const vFwdZ = -Math.cos(v.yaw);
+      const vRightX = Math.cos(v.yaw);
+      const vRightZ = -Math.sin(v.yaw);
+
+      // 1. Stop smoothly at RED or YELLOW signals before entering intersection
+      const crossLines = v.axis === 'z' ? ROAD_Z_LINES : ROAD_X_LINES;
+      for (let j = 0; j < crossLines.length; j++) {
+        const crossCoord = crossLines[j];
+        const distToCenter = (crossCoord - v.s) * v.dir;
+        if (distToCenter > ROAD_HALF + 2.0 && distToCenter < ROAD_HALF + 22) {
+          const ix = v.axis === 'x' ? crossCoord : v.roadCoord;
+          const iz = v.axis === 'z' ? crossCoord : v.roadCoord;
+          const node = INTERSECTIONS.find((n) => n.x === ix && n.z === iz);
+          if (node) {
+            const st = getSignalStates(node, this.simTimeSec);
+            const myState = v.axis === 'z' ? st.nsState : st.ewState;
+            if (myState !== 'green') {
+              shouldBrake = true;
+              targetSpeed = distToCenter < ROAD_HALF + 8.5 ? 0 : Math.min(targetSpeed, 3.0);
+            }
+          }
+        }
+      }
+
+      // 1b. Stop smoothly at closed railway level crossing gates
+      if (v.axis === 'z' && this.railGateAngle > 0.25) {
+        const distToRail = (RAIL_TRACK_Z - v.s) * v.dir;
+        if (distToRail > 6.5 && distToRail < 28) {
+          shouldBrake = true;
+          targetSpeed = distToRail < 13.0 ? 0 : Math.min(targetSpeed, 2.8);
+        }
+      }
+
+      // 2. Keep safe distance & brake cleanly behind ANY slower/braking/stopped vehicle ahead
+      const extent = v.axis === 'z' ? ROAD_EXTENT_Z : ROAD_EXTENT_X;
+      for (let j = 0; j < this.traffic.length; j++) {
+        if (i === j) continue;
+        const o = this.traffic[j];
+        if (o.axis !== v.axis || o.roadCoord !== v.roadCoord || o.dir !== v.dir) continue;
+        let ahead = (o.s - v.s) * v.dir;
+        if (ahead < -extent) ahead += extent * 2;
+        const minGap = v.halfLen + o.halfLen + 5.2;
+        if (ahead > 0 && ahead < minGap + 18) {
+          if (ahead <= minGap) {
+            targetSpeed = 0;
+            shouldBrake = true;
+          } else {
+            const desired = o.isBraking || o.speed < 0.8
+              ? Math.max(0, ((ahead - minGap) / 18) * o.speed)
+              : Math.min(targetSpeed, o.speed * 0.85 + 0.6);
+            if (desired < targetSpeed) {
+              targetSpeed = desired;
+              shouldBrake = true;
+            }
+          }
+        }
+      }
+
+      // 3. NEVER ram the player's ambulance! Brake cleanly to a full stop behind it whenever it's ahead
+      const ambDx = this.playerX - v.x;
+      const ambDz = this.playerZ - v.z;
+      const ambAlong = ambDx * vFwdX + ambDz * vFwdZ;
+      const ambLat = Math.abs(ambDx * vRightX + ambDz * vRightZ);
+      const minAmbGap = v.halfLen + ambHalfLen + 3.2;
+      if (ambAlong > -1.0 && ambAlong < minAmbGap + 22 && ambLat < v.halfWid + 2.45) {
+        if (ambAlong <= minAmbGap + 1.0) {
+          targetSpeed = 0;
+          shouldBrake = true;
+        } else {
+          const cap = Math.max(0, ((ambAlong - minAmbGap) / 22) * v.baseSpeed);
+          if (cap < targetSpeed) {
+            targetSpeed = cap;
+            shouldBrake = true;
+          }
+        }
+      }
+
+      // 4. Yield & pull aside when ambulance siren or air horn is ON
+      if (emergencyAlert) {
+        const distToAmb = Math.hypot(ambDx, ambDz);
+        if (distToAmb < 40) {
+          const sign = Math.sign(v.laneOffset);
+          targetLatOffset = sign * PULLOVER_OFFSET;
+          if (targetSpeed > 1.4) {
+            targetSpeed = 1.4;
+            shouldBrake = true;
+          }
+        }
+      }
+
+      if (targetSpeed <= 0.1 && v.speed > 0.35) shouldBrake = true;
+      v.isBraking = shouldBrake || targetSpeed <= 0.1;
+
+      const dampRate = v.isBraking ? 8.5 : 4.6;
+      v.speed = THREE.MathUtils.damp(v.speed, targetSpeed, dampRate, dt);
+      if (targetSpeed <= 0.05 && v.speed < 0.35) {
+        v.speed = 0;
+      }
+      v.currentLatOffset = THREE.MathUtils.damp(v.currentLatOffset, targetLatOffset, 3.6, dt);
+
+      v.s += v.dir * v.speed * dt;
+      // Wrap smoothly at far ends of the long 1 km highways / cross avenues
+      const wrapLim = extent - 6;
+      if (v.s > wrapLim) v.s = -wrapLim;
+      if (v.s < -wrapLim) v.s = wrapLim;
+
+      v.x = v.axis === 'x' ? v.s : v.roadCoord + v.currentLatOffset;
+      v.z = v.axis === 'z' ? v.s : v.roadCoord + v.currentLatOffset;
+
+      v.mesh.position.set(v.x, 0, v.z);
+
+      // Dynamic brake lights, night headlights & soft radial ground headlight pool
+      if (v.tailMat) {
+        v.tailMat.emissiveIntensity =
+          v.isBraking || v.speed < 0.3
+            ? 4.0 + this.nightFactor * 2.0
+            : 0.5 + this.nightFactor * 1.9;
+      }
+      if (v.headMat) {
+        v.headMat.emissiveIntensity = 0.8 + this.nightFactor * 3.8;
+      }
+      if (v.headPoolMat) {
+        v.headPoolMat.opacity = THREE.MathUtils.lerp(0.0, 0.44, this.nightFactor);
+      }
+      if (v.policeRedMat && v.policeBlueMat) {
+        const pf = Math.sin(this.simTimeSec * 13.5 + v.id * 1.7) > 0;
+        v.policeRedMat.color.setHex(pf ? 0xff0022 : 0x2b0308);
+        v.policeBlueMat.color.setHex(pf ? 0x03132b : 0x0077ff);
+      }
+    }
+  }
+
+  private spawnCrashSparks(x: number, z: number): void {
+    for (let i = 0; i < this.crashSparks.length; i++) {
+      const sp = this.crashSparks[i];
+      const ang = (i / this.crashSparks.length) * Math.PI * 2 + Math.random() * 0.4;
+      const spd = 4.5 + Math.random() * 7.5;
+      sp.mesh.position.set(x, 1.0 + Math.random() * 0.6, z);
+      sp.mesh.scale.setScalar(0.8 + Math.random() * 0.7);
+      sp.mesh.visible = true;
+      sp.vx = Math.cos(ang) * spd;
+      sp.vy = 2.5 + Math.random() * 4.5;
+      sp.vz = Math.sin(ang) * spd;
+      sp.life = 0.35 + Math.random() * 0.16;
+    }
+  }
+
+  private updateCrashSparks(dt: number): void {
+    for (let i = 0; i < this.crashSparks.length; i++) {
+      const sp = this.crashSparks[i];
+      if (sp.life <= 0) continue;
+      sp.life -= dt;
+      if (sp.life <= 0) {
+        sp.mesh.visible = false;
+        continue;
+      }
+      sp.vy -= 14.0 * dt;
+      sp.mesh.position.x += sp.vx * dt;
+      sp.mesh.position.y = Math.max(0.1, sp.mesh.position.y + sp.vy * dt);
+      sp.mesh.position.z += sp.vz * dt;
+      sp.mesh.rotation.x += dt * 10;
+      sp.mesh.rotation.y += dt * 8;
+      sp.mesh.scale.setScalar(Math.max(0.1, sp.life * 2.4));
+    }
+  }
+
+  private checkCollisions(): void {
+    const ambHalfWid = 1.08;
+    const ambHalfLen = 2.75;
+    const ambR = 1.55; // fast circular push-out radius for static AABBs
+
+    const ambVx = -Math.sin(this.playerYaw) * this.speedMs;
+    const ambVz = -Math.cos(this.playerYaw) * this.speedMs;
+
+    // 1. Buildings AABB push-out
+    for (let i = 0; i < BUILDING_COLLIDERS.length; i++) {
+      const b = BUILDING_COLLIDERS[i];
+      const closestX = THREE.MathUtils.clamp(this.playerX, b.minX, b.maxX);
+      const closestZ = THREE.MathUtils.clamp(this.playerZ, b.minZ, b.maxZ);
+      const dx = this.playerX - closestX;
+      const dz = this.playerZ - closestZ;
+      const distSq = dx * dx + dz * dz;
+      if (distSq < ambR * ambR) {
+        const dist = Math.sqrt(distSq) || 0.01;
+        const nx = dx / dist;
+        const nz = dz / dist;
+        const overlap = ambR - dist;
+        this.playerX += nx * overlap;
+        this.playerZ += nz * overlap;
+        const impactSpeed = Math.abs(this.speedMs);
+        if (impactSpeed > 1.2) {
+          this.spawnCrashSparks(closestX, closestZ);
+          this.registerCrash(impactSpeed / 18);
+        }
+        this.speedMs *= -0.25;
+      }
+    }
+
+    // 2. Road blocks & side barricades AABB push-out
+    for (let i = 0; i < BARRICADE_COLLIDERS.length; i++) {
+      const b = BARRICADE_COLLIDERS[i];
+      const closestX = THREE.MathUtils.clamp(this.playerX, b.minX, b.maxX);
+      const closestZ = THREE.MathUtils.clamp(this.playerZ, b.minZ, b.maxZ);
+      const dx = this.playerX - closestX;
+      const dz = this.playerZ - closestZ;
+      const distSq = dx * dx + dz * dz;
+      if (distSq < ambR * ambR) {
+        const dist = Math.sqrt(distSq) || 0.01;
+        const nx = dx / dist;
+        const nz = dz / dist;
+        const overlap = ambR - dist;
+        this.playerX += nx * overlap;
+        this.playerZ += nz * overlap;
+        const impactSpeed = Math.abs(this.speedMs);
+        if (impactSpeed > 2.2) {
+          this.spawnCrashSparks(closestX, closestZ);
+          this.registerCrash(impactSpeed / 22);
+        }
+        this.speedMs *= 0.35;
+      }
+    }
+
+    // 2b. Closed railway boom gates & moving express passenger train collision
+    if (this.railGateAngle > 0.55) {
+      for (let i = 0; i < RAIL_CROSSINGS.length; i++) {
+        const c = RAIL_CROSSINGS[i];
+        if (Math.abs(this.playerX - c.x) < 9.2) {
+          const gateZs = [RAIL_TRACK_Z + 5.2, RAIL_TRACK_Z - 5.2];
+          for (let g = 0; g < gateZs.length; g++) {
+            const gz = gateZs[g];
+            const dz = this.playerZ - gz;
+            if (Math.abs(dz) < ambR + 0.55) {
+              const pushSign = dz >= 0 ? 1 : -1;
+              this.playerZ = gz + pushSign * (ambR + 0.55);
+              this.speedMs = 0;
+              this.currentAccel = 0;
+            }
+          }
+        }
+      }
+    }
+
+    // Express train AABB [trainX - 48, trainX + 48] x [RAIL_TRACK_Z - 1.9, RAIL_TRACK_Z + 1.9]
+    const trMinX = this.trainX - 48;
+    const trMaxX = this.trainX + 48;
+    const trMinZ = RAIL_TRACK_Z - 1.9;
+    const trMaxZ = RAIL_TRACK_Z + 1.9;
+    const tCloseX = THREE.MathUtils.clamp(this.playerX, trMinX, trMaxX);
+    const tCloseZ = THREE.MathUtils.clamp(this.playerZ, trMinZ, trMaxZ);
+    const tDx = this.playerX - tCloseX;
+    const tDz = this.playerZ - tCloseZ;
+    const tDistSq = tDx * tDx + tDz * tDz;
+    if (tDistSq < ambR * ambR) {
+      const dist = Math.sqrt(tDistSq) || 0.01;
+      const nx = tDx / dist;
+      const nz = tDz / dist;
+      const overlap = ambR - dist + 0.25;
+      this.playerX += nx * overlap;
+      this.playerZ += nz * overlap;
+      this.spawnCrashSparks(tCloseX, tCloseZ);
+      this.registerCrash(1.0, true);
+      this.speedMs = -this.speedMs * 0.25;
+    }
+
+    // 3. Exact 2D OBB crossing/touch collision against EVERY traffic vehicle
+    for (let i = 0; i < this.traffic.length; i++) {
+      const v = this.traffic[i];
+      const hit = testOBBOverlap(
+        this.playerX,
+        this.playerZ,
+        this.playerYaw,
+        ambHalfWid,
+        ambHalfLen,
+        v.x,
+        v.z,
+        v.yaw,
+        v.halfWid,
+        v.halfLen
+      );
+
+      if (hit.hit) {
+        // Separate along exact MTV (if MTV is perpendicular to traffic lane axis, push ambulance out completely)
+        const parallelProj = v.axis === 'x' ? Math.abs(hit.nx) : Math.abs(hit.nz);
+        const sepAmb = parallelProj > 0.25 ? hit.overlap * 0.65 + 0.05 : hit.overlap + 0.06;
+        const sepTraf = parallelProj > 0.25 ? hit.overlap * 0.45 + 0.05 : 0;
+        this.playerX += hit.nx * sepAmb;
+        this.playerZ += hit.nz * sepAmb;
+
+        if (sepTraf > 0) {
+          if (v.axis === 'x') {
+            v.s -= hit.nx * sepTraf * v.dir;
+          } else {
+            v.s -= hit.nz * sepTraf * v.dir;
+          }
+          v.x = v.axis === 'x' ? v.s : v.roadCoord + v.currentLatOffset;
+          v.z = v.axis === 'z' ? v.s : v.roadCoord + v.currentLatOffset;
+          v.mesh.position.set(v.x, 0, v.z);
+        }
+
+        // Compute how strongly the AMBULANCE drove into the traffic vehicle (normal points B -> A)
+        const tVx = -Math.sin(v.yaw) * v.speed;
+        const tVz = -Math.cos(v.yaw) * v.speed;
+        const relSpeed = Math.hypot(ambVx - tVx, ambVz - tVz);
+        const closingPlayer = ambVx * -hit.nx + ambVz * -hit.nz;
+
+        // Traffic vehicle always brakes safely instead of ramming the ambulance
+        v.speed = 0;
+        v.isBraking = true;
+
+        // Trigger accident ONLY when the player actively drives/crosses into a vehicle!
+        // A stopped or yielding ambulance will NEVER take an unfair crash penalty.
+        if (closingPlayer > 1.25 && Math.abs(this.speedMs) > 1.2 && v.hitCooldown <= 0) {
+          v.hitCooldown = 1.5;
+          this.spawnCrashSparks(hit.contactX, hit.contactZ);
+          const intensity = Math.max(0.35, Math.min(1.2, relSpeed / 16));
+          this.registerCrash(intensity, true);
+          this.speedMs = Math.abs(this.speedMs) > 3.5 ? -this.speedMs * 0.22 : this.speedMs * 0.15;
+        } else {
+          // Gentle contact cushion without damage or harsh bounce
+          this.speedMs *= 0.6;
+        }
+      }
+    }
+  }
+
+  private registerCrash(intensity: number, isTrafficHit = false): void {
+    if (!isTrafficHit && this.crashCooldown > 0) return;
+    if (isTrafficHit && this.crashCooldown > 0.35) return;
+    this.crashCooldown = 0.85;
+    this.crashes += 1;
+    const dmg = Math.round(6 + Math.min(10, intensity * 11));
+    this.patientHealth = Math.max(0, this.patientHealth - dmg);
+    this.penaltyCoins += 20;
+    this.shakeIntensity = Math.min(1.0, 0.42 + intensity * 0.55);
+    this.sound.playCrash(Math.min(1, 0.55 + intensity * 0.45));
+    this.showAlert(
+      isTrafficHit
+        ? `Accident! -20 coins · -${dmg}% health`
+        : `Crash! -20 coins · -${dmg}% health`,
+      'danger',
+      2.1
+    );
+  }
+
+  private checkRedLightViolation(dt: number): void {
+    // Tick cooldowns
+    this.redLightCooldownMap.forEach((val, key) => {
+      if (val - dt <= 0) this.redLightCooldownMap.delete(key);
+      else this.redLightCooldownMap.set(key, val - dt);
+    });
+
+    const fwdX = -Math.sin(this.playerYaw);
+    const fwdZ = -Math.cos(this.playerYaw);
+    const moving = Math.abs(this.speedMs) > 2.5;
+
+    for (let i = 0; i < INTERSECTIONS.length; i++) {
+      const node = INTERSECTIONS[i];
+      const inBox =
+        Math.abs(this.playerX - node.x) < ROAD_HALF - 0.6 &&
+        Math.abs(this.playerZ - node.z) < ROAD_HALF - 0.6;
+      const wasInBox = this.lastIntersectionZoneMap.get(node.id) ?? false;
+      this.lastIntersectionZoneMap.set(node.id, inBox);
+
+      if (inBox && !wasInBox && moving && !this.redLightCooldownMap.has(node.id)) {
+        const states = getSignalStates(node, this.simTimeSec);
+        const travelingNS = Math.abs(fwdZ) >= Math.abs(fwdX);
+        const signalState = travelingNS ? states.nsState : states.ewState;
+        if (signalState === 'red') {
+          this.redLightCooldownMap.set(node.id, 6.0);
+          this.redLightsRun += 1;
+          this.penaltyCoins += 35;
+          this.patientHealth = Math.max(0, this.patientHealth - 8);
+          this.sound.playRedLightPenalty();
+          this.showAlert('Red signal jumped! -35 coins · -8% health', 'danger', 2.5);
+        }
+      }
+    }
+  }
+
+  private updateMissionProgress(dt: number): void {
+    if (!this.activeLevel) return;
+
+    this.missionElapsedSec += dt;
+    this.timeRemainingSec = Math.max(0, this.timeRemainingSec - dt);
+
+    // Check failure conditions
+    if (this.timeRemainingSec <= 0) {
+      this.finishMission(false, 'time_up');
+      return;
+    }
+    if (this.patientHealth <= 0) {
+      this.finishMission(false, 'patient_lost');
+      return;
+    }
+
+    const speedKmh = Math.abs(this.speedMs) * 3.6;
+
+    if (this.phase === 'to_patient' || this.phase === 'picking_up') {
+      const dist = Math.hypot(
+        this.playerX - this.activeLevel.patientPos.x,
+        this.playerZ - this.activeLevel.patientPos.z
+      );
+      if (dist < 6.4) {
+        if (speedKmh < 4.5) {
+          this.phase = 'picking_up';
+          this.zoneProgress = Math.min(1, this.zoneProgress + dt / 1.15);
+          if (this.zoneProgress >= 1) {
+            this.phase = 'to_hospital';
+            this.zoneProgress = 0;
+            this.world.patientMarker.group.visible = false;
+            this.world.hospitalMarker.ringMesh.visible = true;
+            this.world.hospitalMarker.beaconMesh.visible = true;
+            this.sound.playPickupChime();
+            this.showAlert('Patient onboard! Rush to City Hospital!', 'good', 3.4);
+          }
+        } else {
+          this.phase = 'to_patient';
+          this.zoneProgress = Math.max(0, this.zoneProgress - dt * 0.5);
+        }
+      } else {
+        this.phase = 'to_patient';
+        this.zoneProgress = 0;
+      }
+    } else if (this.phase === 'to_hospital' || this.phase === 'dropping_off') {
+      const dist = Math.hypot(
+        this.playerX - this.activeLevel.hospitalDropPos.x,
+        this.playerZ - this.activeLevel.hospitalDropPos.z
+      );
+      if (dist < 7.6) {
+        if (speedKmh < 4.5) {
+          this.phase = 'dropping_off';
+          this.zoneProgress = Math.min(1, this.zoneProgress + dt / 1.0);
+          if (this.zoneProgress >= 1) {
+            this.finishMission(true);
+          }
+        } else {
+          this.phase = 'to_hospital';
+          this.zoneProgress = Math.max(0, this.zoneProgress - dt * 0.5);
+        }
+      } else {
+        this.phase = 'to_hospital';
+        this.zoneProgress = 0;
+      }
+    }
+  }
+
+  private finishMission(success: boolean, failReason?: 'time_up' | 'patient_lost'): void {
+    if (!this.activeLevel) return;
+    const lvl = this.activeLevel;
+
+    this.sound.silenceLoops();
+    this.controls.throttle = false;
+    this.controls.brake = false;
+
+    const speedBonus = success ? Math.round((this.timeRemainingSec / lvl.timeLimitSec) * 140) : 0;
+    const safeBonus = success && this.crashes === 0 && this.redLightsRun === 0 ? 100 : success ? Math.max(0, 60 - this.crashes * 20 - this.redLightsRun * 20) : 0;
+    const rawTotal = lvl.baseReward + speedBonus + safeBonus - this.penaltyCoins;
+    const totalCoinsEarned = success ? Math.max(50, rawTotal) : 0;
+
+    const result: MissionResult = {
+      levelId: lvl.id,
+      stage: lvl.stage,
+      level: lvl.level,
+      title: lvl.title,
+      success,
+      failReason,
+      timeTakenSec: Math.round(this.missionElapsedSec * 10) / 10,
+      timeLimitSec: lvl.timeLimitSec,
+      patientHealth: Math.round(this.patientHealth),
+      crashes: this.crashes,
+      redLightsRun: this.redLightsRun,
+      baseReward: success ? lvl.baseReward : 0,
+      speedBonus,
+      safeBonus,
+      penalties: this.penaltyCoins,
+      totalCoinsEarned,
+      isNewBest: false,
+    };
+
+    if (success) {
+      this.screen = 'complete';
+      this.sound.playMissionComplete();
+      this.callbacks.onMissionComplete(result);
+    } else {
+      this.screen = 'failed';
+      this.sound.playMissionFailed();
+      this.callbacks.onMissionFailed(result);
+    }
+  }
+
+  private updateAlertTimers(dt: number): void {
+    if (this.alertTimer > 0) {
+      this.alertTimer -= dt;
+      if (this.alertTimer <= 0) {
+        this.alertText = null;
+        this.alertTone = null;
+      }
+    }
+  }
+
+  private updateCamera(dt: number): void {
+    const fwdX = -Math.sin(this.playerYaw);
+    const fwdZ = -Math.cos(this.playerYaw);
+
+    if (this.screen === 'playing' && this.autoRotate360) {
+      this.orbitYaw += dt * 0.58;
+    }
+
+    if (this.screen === 'menu' || this.screen === 'levels' || this.screen === 'settings') {
+      const a = this.simTimeSec * 0.18 + 0.5 + this.menuOrbitOffset;
+      const dist = 14.5 * this.orbitDistScale;
+      const horiz = Math.cos(this.menuPitch) * dist;
+      _camTargetPos.set(
+        this.playerX + Math.sin(a) * horiz,
+        1.8 + Math.sin(this.menuPitch) * dist,
+        this.playerZ + Math.cos(a) * horiz
+      );
+      _camLookAt.set(this.playerX, 1.75, this.playerZ - 1.0);
+    } else if (this.screen === 'garage') {
+      const dist = 8.6 * this.orbitDistScale;
+      const horiz = Math.cos(this.garagePitch) * dist;
+      _camTargetPos.set(
+        this.playerX + Math.sin(this.garageOrbitAngle) * horiz,
+        1.5 + Math.sin(this.garagePitch) * dist,
+        this.playerZ + Math.cos(this.garageOrbitAngle) * horiz
+      );
+      _camLookAt.set(this.playerX, 1.45, this.playerZ);
+    } else if (this.cameraMode === 'behind') {
+      const baseDist = (10.8 + Math.min(2.8, Math.abs(this.speedMs) * 0.12)) * this.orbitDistScale;
+      const totalYaw = this.playerYaw + this.orbitYaw;
+      const horizDist = Math.cos(this.orbitPitch) * baseDist;
+      const height = 1.65 + Math.sin(this.orbitPitch) * baseDist;
+      _camTargetPos.set(
+        this.playerX + Math.sin(totalYaw) * horizDist,
+        height,
+        this.playerZ + Math.cos(totalYaw) * horizDist
+      );
+      // Slight forward look lead only when looking roughly straight ahead
+      const aheadWeight = Math.max(0, Math.cos(this.orbitYaw));
+      _camLookAt.set(
+        this.playerX + fwdX * 5.2 * aheadWeight,
+        1.85,
+        this.playerZ + fwdZ * 5.2 * aheadWeight
+      );
+      const desiredFov = 58 + Math.min(10, Math.abs(this.speedMs) * 0.42);
+      if (Math.abs(this.camera.fov - desiredFov) > 0.05) {
+        this.camera.fov = THREE.MathUtils.damp(this.camera.fov, desiredFov, 6, dt);
+        this.camera.updateProjectionMatrix();
+      }
+    } else if (this.cameraMode === 'driver') {
+      // Positioned smoothly inside cab; dragging looks full 360° around!
+      const rightX = Math.cos(this.playerYaw);
+      const rightZ = -Math.sin(this.playerYaw);
+      const eyeX = this.playerX + fwdX * 0.92 - rightX * 0.32;
+      const eyeY = 2.06;
+      const eyeZ = this.playerZ + fwdZ * 0.92 - rightZ * 0.32;
+      _camTargetPos.set(eyeX, eyeY, eyeZ);
+
+      const lookYaw = this.playerYaw + this.orbitYaw;
+      const lookDist = 18;
+      const lx = -Math.sin(lookYaw) * Math.cos(this.driverLookPitch);
+      const ly = Math.sin(this.driverLookPitch);
+      const lz = -Math.cos(lookYaw) * Math.cos(this.driverLookPitch);
+      _camLookAt.set(eyeX + lx * lookDist, eyeY + ly * lookDist - 0.35, eyeZ + lz * lookDist);
+      if (Math.abs(this.camera.fov - 66) > 0.05) {
+        this.camera.fov = THREE.MathUtils.damp(this.camera.fov, 66, 8, dt);
+        this.camera.updateProjectionMatrix();
+      }
+    } else {
+      // Top tactical view with full 360° rotation & tilt
+      const baseDist = 42 * this.orbitDistScale;
+      const totalYaw = this.playerYaw + this.orbitYaw;
+      const pitch = THREE.MathUtils.clamp(this.orbitPitch, 0.35, 1.48);
+      const horizDist = Math.cos(pitch) * baseDist;
+      const height = 1.6 + Math.sin(pitch) * baseDist;
+      _camTargetPos.set(
+        this.playerX + Math.sin(totalYaw) * horizDist,
+        height,
+        this.playerZ + Math.cos(totalYaw) * horizDist
+      );
+      _camLookAt.set(this.playerX, 0.8, this.playerZ);
+      if (Math.abs(this.camera.fov - 56) > 0.05) {
+        this.camera.fov = THREE.MathUtils.damp(this.camera.fov, 56, 8, dt);
+        this.camera.updateProjectionMatrix();
+      }
+    }
+
+    if (!this.camInitialized || this.cameraMode === 'driver') {
+      this.camera.position.copy(_camTargetPos);
+      _curLookAt.copy(_camLookAt);
+      this.camInitialized = true;
+    } else {
+      const k = this.screen === 'garage' ? 10 : 8.5;
+      this.camera.position.x = THREE.MathUtils.damp(this.camera.position.x, _camTargetPos.x, k, dt);
+      this.camera.position.y = THREE.MathUtils.damp(this.camera.position.y, _camTargetPos.y, k, dt);
+      this.camera.position.z = THREE.MathUtils.damp(this.camera.position.z, _camTargetPos.z, k, dt);
+      _curLookAt.x = THREE.MathUtils.damp(_curLookAt.x, _camLookAt.x, 12, dt);
+      _curLookAt.y = THREE.MathUtils.damp(_curLookAt.y, _camLookAt.y, 12, dt);
+      _curLookAt.z = THREE.MathUtils.damp(_curLookAt.z, _camLookAt.z, 12, dt);
+    }
+
+    if (this.shakeIntensity > 0) {
+      this.camera.position.x += (Math.random() - 0.5) * this.shakeIntensity * 0.65;
+      this.camera.position.y += (Math.random() - 0.5) * this.shakeIntensity * 0.45;
+    }
+
+    this.camera.lookAt(_curLookAt);
+  }
+
+  private pushHudSnapshot(): void {
+    const target =
+      this.activeLevel && (this.phase === 'to_patient' || this.phase === 'picking_up')
+        ? this.activeLevel.patientPos
+        : this.activeLevel
+        ? this.activeLevel.hospitalDropPos
+        : { x: 158, z: -340 };
+
+    const dx = target.x - this.playerX;
+    const dz = target.z - this.playerZ;
+    const dist = Math.hypot(dx, dz);
+
+    // Angle from ambulance forward (-sin(yaw), -cos(yaw)) to target
+    const worldAngleToTarget = Math.atan2(-dx, -dz);
+    const relRad = normalizeAngleDiff(worldAngleToTarget - this.playerYaw);
+    // Invert sign so positive = clockwise (right arrow on screen)
+    const targetBearingDeg = -THREE.MathUtils.radToDeg(relRad);
+
+    // Nearest traffic signal state facing player
+    let nearestSignalState: 'green' | 'yellow' | 'red' | null = null;
+    let nearestDist = 28;
+    const fwdX = -Math.sin(this.playerYaw);
+    const fwdZ = -Math.cos(this.playerYaw);
+    const travelingNS = Math.abs(fwdZ) >= Math.abs(fwdX);
+
+    this.hudSignalDots.length = 0;
+    for (let i = 0; i < INTERSECTIONS.length; i++) {
+      const node = INTERSECTIONS[i];
+      const st = getSignalStates(node, this.simTimeSec);
+      this.hudSignalDots.push({ x: node.x, z: node.z, nsState: st.nsState, ewState: st.ewState });
+      const nd = Math.hypot(node.x - this.playerX, node.z - this.playerZ);
+      const aheadDot = (node.x - this.playerX) * fwdX + (node.z - this.playerZ) * fwdZ;
+      if (aheadDot > 4 && nd < nearestDist) {
+        nearestDist = nd;
+        nearestSignalState = travelingNS ? st.nsState : st.ewState;
+      }
+    }
+
+    this.hudTrafficDots.length = 0;
+    for (let i = 0; i < this.traffic.length; i++) {
+      const v = this.traffic[i];
+      this.hudTrafficDots.push({ x: v.x, z: v.z, yaw: v.yaw, kind: v.kind });
+    }
+
+    const inTargetZone =
+      (this.phase === 'to_patient' || this.phase === 'picking_up') ? dist < 6.4 : dist < 7.6;
+    const speedKmh = Math.round(Math.abs(this.speedMs) * 3.6);
+
+    let promptText: string | null = null;
+    if (!this.engineOn) {
+      promptText = 'Start engine to drive';
+    } else if (inTargetZone && speedKmh >= 4) {
+      promptText = this.phase === 'to_patient' ? 'Brake to stop & pick up patient' : 'Brake to stop at hospital bay';
+    } else if (this.phase === 'picking_up') {
+      promptText = 'Loading patient...';
+    } else if (this.phase === 'dropping_off') {
+      promptText = 'Handing over patient...';
+    }
+
+    this.callbacks.onHudUpdate({
+      speedKmh,
+      engineOn: this.engineOn,
+      gear: this.gear,
+      sirenOn: this.sirenOn,
+      indicator: this.indicator,
+      indicatorBlinkLit: this.indicatorLit,
+      cameraMode: this.cameraMode,
+      phase: this.phase,
+      timeRemainingSec: this.timeRemainingSec,
+      patientHealth: Math.round(this.patientHealth),
+      coinsEarnedRun: Math.max(0, (this.activeLevel?.baseReward ?? 0) - this.penaltyCoins),
+      crashes: this.crashes,
+      redLightsRun: this.redLightsRun,
+      distanceToTargetM: Math.round(dist),
+      targetBearingDeg,
+      zoneProgress: this.zoneProgress,
+      inTargetZone,
+      promptText,
+      alertText: this.alertText,
+      alertTone: this.alertTone,
+      playerX: this.playerX,
+      playerZ: this.playerZ,
+      playerYaw: this.playerYaw,
+      targetX: target.x,
+      targetZ: target.z,
+      traffic: this.hudTrafficDots,
+      signals: this.hudSignalDots,
+      nearestSignalState,
+      cameraRotated: Math.abs(this.orbitYaw) > 0.06 || Math.abs(this.orbitDistScale - 1) > 0.08,
+      autoRotate360: this.autoRotate360,
+      timeOfDayMode: this.timeOfDayMode,
+      isNight: this.nightFactor > 0.45,
+      trainX: this.trainX,
+      railGatesClosed: this.railGatesClosed,
+    });
+  }
+
+  public dispose(): void {
+    this.disposed = true;
+    cancelAnimationFrame(this.frameId);
+    window.clearTimeout(this.frameId);
+    window.removeEventListener('resize', this.handleResize);
+    const canvas = this.renderer.domElement;
+    canvas.removeEventListener('webglcontextlost', this.handleContextLost);
+    canvas.removeEventListener('pointerdown', this.handleCanvasPointerDown);
+    canvas.removeEventListener('pointermove', this.handleCanvasPointerMove);
+    canvas.removeEventListener('pointerup', this.handleCanvasPointerUp);
+    canvas.removeEventListener('pointercancel', this.handleCanvasPointerUp);
+    canvas.removeEventListener('wheel', this.handleCanvasWheel);
+    this.sound.dispose();
+    this.textures.dispose();
+    this.scene.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        const mesh = obj as THREE.Mesh;
+        mesh.geometry?.dispose();
+        if (Array.isArray(mesh.material)) {
+          mesh.material.forEach((m) => m.dispose());
+        } else {
+          mesh.material?.dispose();
+        }
+      }
+    });
+    this.renderer.dispose();
+  }
+}
