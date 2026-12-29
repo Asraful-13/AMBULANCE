@@ -19,6 +19,8 @@ import {
   TAXI_STAND,
   WORLD_BOUND_X,
   WORLD_BOUND_Z,
+  getFlyoverElevation,
+  getFlyoverLanes,
   getSignalStates,
   getTrafficLanes,
 } from './cityLayout';
@@ -50,7 +52,7 @@ import {
 
 interface TrafficAgent {
   id: number;
-  kind: 'car' | 'bus' | 'truck' | 'bike' | 'police' | 'hydra' | 'farana';
+  kind: 'car' | 'bus' | 'truck' | 'bike' | 'police' | 'taxi' | 'hydra' | 'farana';
   mesh: THREE.Group;
   axis: 'x' | 'z';
   roadCoord: number;
@@ -59,8 +61,12 @@ interface TrafficAgent {
   currentLatOffset: number;
   s: number; // position along travel axis
   x: number;
+  y: number;
   z: number;
   yaw: number;
+  pitch: number;
+  isFlyover: boolean;
+  flyoverIndex: number;
   baseSpeed: number;
   speed: number;
   halfLen: number;
@@ -1019,21 +1025,25 @@ export class AmbulanceGameEngine {
     let idCounter = 1;
 
     const addVehicle = (
-      kind: 'car' | 'bus' | 'truck' | 'bike' | 'police' | 'hydra' | 'farana',
+      kind: 'car' | 'bus' | 'truck' | 'bike' | 'police' | 'taxi' | 'hydra' | 'farana',
       axis: 'x' | 'z',
       roadCoord: number,
       dir: 1 | -1,
       laneOffset: number,
       s: number,
-      minSpacing = 10.5
+      minSpacing = 10.5,
+      flyoverIndex = -1
     ): boolean => {
-      // Avoid spawning right on top of player spawn
+      const isFlyover = flyoverIndex >= 0;
       const x = axis === 'x' ? s : roadCoord + laneOffset;
       const z = axis === 'z' ? s : roadCoord + laneOffset;
-      if (Math.hypot(x - this.playerX, z - this.playerZ) < 18) return false;
-      // Avoid spawning two vehicles overlapping in the same spot
+      const y = isFlyover ? getFlyoverElevation(x, flyoverIndex).y : 0;
+      // Avoid spawning right on top of ground player spawn
+      if (!isFlyover && Math.hypot(x - this.playerX, z - this.playerZ) < 18) return false;
+      // Avoid spawning two vehicles overlapping at the same elevation
       for (let i = 0; i < this.traffic.length; i++) {
         const other = this.traffic[i];
+        if (Math.abs(other.y - y) > 2.8) continue;
         if (Math.abs(other.x - x) < minSpacing && Math.abs(other.z - z) < minSpacing) return false;
       }
 
@@ -1041,6 +1051,8 @@ export class AmbulanceGameEngine {
       const colorHex =
         kind === 'police'
           ? '#0f172a'
+          : kind === 'taxi'
+          ? '#facc15'
           : kind === 'hydra'
           ? '#eab308'
           : kind === 'farana'
@@ -1053,6 +1065,7 @@ export class AmbulanceGameEngine {
         this.textures.busDestSign,
         this.textures.policeSideDecal
       );
+      mesh.rotation.order = 'YXZ';
       const baseYaw = axis === 'z' ? (dir === -1 ? 0 : Math.PI) : dir === 1 ? -Math.PI / 2 : Math.PI / 2;
       const dims =
         kind === 'farana'
@@ -1067,20 +1080,30 @@ export class AmbulanceGameEngine {
           ? { len: 1.15, wid: 0.48, spd: 18.2 }
           : kind === 'police'
           ? { len: 2.22, wid: 1.04, spd: 17.2 }
+          : kind === 'taxi'
+          ? { len: 2.18, wid: 1.02, spd: 16.0 }
           : { len: 2.18, wid: 1.02, spd: 15.4 };
 
-      // Ensure vehicles never spawn inside a road-work barricade or right on a police officer
-      const hazardGuide = this.computeHazardAvoidance(axis, roadCoord, dir, laneOffset, s, dims.wid, dims.len);
+      // Ensure ground vehicles never spawn inside a road-work barricade or right on a police officer
+      const hazardGuide = isFlyover
+        ? { latOffset: laneOffset, hardMaxMag: Infinity }
+        : this.computeHazardAvoidance(axis, roadCoord, dir, laneOffset, s, dims.wid, dims.len);
       const startLat = hazardGuide.hardMaxMag < Math.abs(hazardGuide.latOffset)
         ? Math.sign(laneOffset) * hazardGuide.hardMaxMag
         : hazardGuide.latOffset;
       const startX = axis === 'x' ? s : roadCoord + startLat;
       const startZ = axis === 'z' ? s : roadCoord + startLat;
-      mesh.position.set(startX, 0, startZ);
+      const elev = isFlyover ? getFlyoverElevation(startX, flyoverIndex) : { y: 0, slopeAngle: 0 };
+      const startPitch =
+        isFlyover && elev.slopeAngle > 0
+          ? (startX * dir < -178 ? elev.slopeAngle : -elev.slopeAngle)
+          : 0;
+      mesh.position.set(startX, elev.y, startZ);
       mesh.rotation.y = baseYaw;
+      mesh.rotation.x = startPitch;
       this.trafficGroup.add(mesh);
 
-      const laneKey = `${axis}_${roadCoord}_${dir}`;
+      const laneKey = isFlyover ? `fly_${roadCoord}_${dir}` : `${axis}_${roadCoord}_${dir}`;
       const agent: TrafficAgent = {
         id: idCounter++,
         kind,
@@ -1092,8 +1115,12 @@ export class AmbulanceGameEngine {
         currentLatOffset: startLat,
         s,
         x: startX,
+        y: elev.y,
         z: startZ,
         yaw: baseYaw,
+        pitch: startPitch,
+        isFlyover,
+        flyoverIndex,
         baseYaw,
         baseSpeed: (dims.spd + (idCounter % 4) * 0.85) * this.activeTrafficSpeedMult,
         speed: dims.spd * 0.68 * this.activeTrafficSpeedMult,
@@ -1188,13 +1215,26 @@ export class AmbulanceGameEngine {
           if (crossLines.some((c) => Math.abs(s - c) < 10.5)) continue;
           const r = (lIdx * 5 + Math.abs(Math.round(s)) + pass) % 14;
           const kind: TrafficAgent['kind'] =
-            r === 0 ? 'police' : r === 1 || r === 8 ? 'bus' : r === 2 || r === 9 ? 'truck' : r === 3 || r === 6 || r === 11 ? 'bike' : 'car';
+            r === 0 ? 'police' : r === 1 || r === 8 ? 'bus' : r === 2 || r === 9 ? 'truck' : r === 4 || r === 10 ? 'taxi' : r === 3 || r === 6 || r === 11 ? 'bike' : 'car';
           if (addVehicle(kind, lane.axis, lane.roadCoord, lane.dir, lane.laneCenterOffset, s, minDist)) {
             extraAdded++;
           }
         }
       }
     }
+
+    // 3. Buses, Lorries/Trucks & Yellow Taxis cruising across ALL 4 elevated Express Flyovers!
+    const flyoverLanes = getFlyoverLanes();
+    const flyPattern: Array<'bus' | 'truck' | 'taxi'> = ['bus', 'truck', 'taxi', 'bus', 'taxi', 'truck'];
+    const perFlyLane = density === 'heavy' ? 10 : 8;
+    const flySpan = 520; // -260 .. +260 across bridge & ramps
+    flyoverLanes.forEach((fl, fIdx) => {
+      for (let k = 0; k < perFlyLane; k++) {
+        const s = -256 + ((k * (flySpan / perFlyLane) + fIdx * 23) % flySpan);
+        const kind = flyPattern[(k + fIdx) % flyPattern.length];
+        addVehicle(kind, 'x', fl.roadCoord, fl.dir, fl.laneCenterOffset, s, 14.0, fl.flyoverIndex);
+      }
+    });
   }
 
   private scheduleNextFrame(): void {
@@ -1870,78 +1910,83 @@ export class AmbulanceGameEngine {
       const vRightX = Math.cos(v.baseYaw);
       const vRightZ = -Math.sin(v.baseYaw);
 
-      // 0. Steer cleanly around road-work barricades & police checkpoints on the open inner side
-      const hazard = this.computeHazardAvoidance(
-        v.axis,
-        v.roadCoord,
-        v.dir,
-        v.laneOffset,
-        v.s,
-        v.halfWid,
-        v.halfLen
-      );
+      // 0. Steer ground vehicles around road-work barricades & police checkpoints on the open inner side
+      const hazard = v.isFlyover
+        ? { latOffset: v.laneOffset, hardMaxMag: Infinity, capSpeed: Infinity, steeringAround: false }
+        : this.computeHazardAvoidance(
+            v.axis,
+            v.roadCoord,
+            v.dir,
+            v.laneOffset,
+            v.s,
+            v.halfWid,
+            v.halfLen
+          );
       targetLatOffset = hazard.latOffset;
       if (hazard.steeringAround && hazard.capSpeed < targetSpeed) {
         targetSpeed = hazard.capSpeed;
         if (v.speed > hazard.capSpeed + 1.2) shouldBrake = true;
       }
 
-      // 1. Stop tightly at RED or YELLOW signals right behind the white stop line (O(1) map lookup!)
-      const crossLines = v.axis === 'z' ? ROAD_Z_LINES : ROAD_X_LINES;
-      for (let j = 0; j < crossLines.length; j++) {
-        const crossCoord = crossLines[j];
-        const distToCenter = (crossCoord - v.s) * v.dir;
-        const stopDist = ROAD_HALF + v.halfLen + 1.4;
-        if (distToCenter > ROAD_HALF + 0.6 && distToCenter < stopDist + 22) {
-          const ix = v.axis === 'x' ? crossCoord : v.roadCoord;
-          const iz = v.axis === 'z' ? crossCoord : v.roadCoord;
-          const node = this.intersectionMap.get(`${ix}_${iz}`);
-          if (node) {
-            const st = getSignalStates(node, this.simTimeSec);
-            const myState = v.axis === 'z' ? st.nsState : st.ewState;
-            if (myState !== 'green') {
-              if (distToCenter <= stopDist) {
-                shouldBrake = true;
-                targetSpeed = 0;
-              } else {
-                const approachRatio = (distToCenter - stopDist) / 22;
-                const cap = Math.max(1.1, approachRatio * v.baseSpeed);
-                if (cap < targetSpeed) {
-                  targetSpeed = cap;
-                  shouldBrake = approachRatio < 0.5;
+      // 1. Ground vehicles stop at RED / YELLOW signals & railway gates (elevated flyover traffic passes uninterrupted!)
+      if (!v.isFlyover) {
+        const crossLines = v.axis === 'z' ? ROAD_Z_LINES : ROAD_X_LINES;
+        for (let j = 0; j < crossLines.length; j++) {
+          const crossCoord = crossLines[j];
+          const distToCenter = (crossCoord - v.s) * v.dir;
+          const stopDist = ROAD_HALF + v.halfLen + 1.4;
+          if (distToCenter > ROAD_HALF + 0.6 && distToCenter < stopDist + 22) {
+            const ix = v.axis === 'x' ? crossCoord : v.roadCoord;
+            const iz = v.axis === 'z' ? crossCoord : v.roadCoord;
+            const node = this.intersectionMap.get(`${ix}_${iz}`);
+            if (node) {
+              const st = getSignalStates(node, this.simTimeSec);
+              const myState = v.axis === 'z' ? st.nsState : st.ewState;
+              if (myState !== 'green') {
+                if (distToCenter <= stopDist) {
+                  shouldBrake = true;
+                  targetSpeed = 0;
+                } else {
+                  const approachRatio = (distToCenter - stopDist) / 22;
+                  const cap = Math.max(1.1, approachRatio * v.baseSpeed);
+                  if (cap < targetSpeed) {
+                    targetSpeed = cap;
+                    shouldBrake = approachRatio < 0.5;
+                  }
                 }
+              }
+            }
+          }
+        }
+
+        // 1b. Stop closely at closed railway level crossing gates
+        if (v.axis === 'z' && this.railGateAngle > 0.25) {
+          const distToRail = (RAIL_TRACK_Z - v.s) * v.dir;
+          const stopRailDist = v.halfLen + 5.2;
+          if (distToRail > 4.0 && distToRail < stopRailDist + 16) {
+            if (distToRail <= stopRailDist) {
+              shouldBrake = true;
+              targetSpeed = 0;
+            } else {
+              const railRatio = (distToRail - stopRailDist) / 16;
+              const cap = Math.max(1.1, railRatio * v.baseSpeed);
+              if (cap < targetSpeed) {
+                targetSpeed = cap;
+                shouldBrake = railRatio < 0.5;
               }
             }
           }
         }
       }
 
-      // 1b. Stop closely at closed railway level crossing gates
-      if (v.axis === 'z' && this.railGateAngle > 0.25) {
-        const distToRail = (RAIL_TRACK_Z - v.s) * v.dir;
-        const stopRailDist = v.halfLen + 5.2;
-        if (distToRail > 4.0 && distToRail < stopRailDist + 16) {
-          if (distToRail <= stopRailDist) {
-            shouldBrake = true;
-            targetSpeed = 0;
-          } else {
-            const railRatio = (distToRail - stopRailDist) / 16;
-            const cap = Math.max(1.1, railRatio * v.baseSpeed);
-            if (cap < targetSpeed) {
-              targetSpeed = cap;
-              shouldBrake = railRatio < 0.5;
-            }
-          }
-        }
-      }
-
       // 2. Solid bumper-to-bumper spacing (~0.9m gap) + physical push-back against leader vehicle
-      const extent = v.axis === 'z' ? ROAD_EXTENT_Z : ROAD_EXTENT_X;
+      const wrapLim = v.isFlyover ? 272 : (v.axis === 'z' ? ROAD_EXTENT_Z : ROAD_EXTENT_X) - 6;
+      const wrapSpan = wrapLim * 2;
       const o = leaderMap.get(v);
       if (o) {
         let ahead = (o.s - v.s) * v.dir;
-        if (ahead < -extent) ahead += extent * 2;
-        if (ahead < 0) ahead += extent * 2;
+        if (ahead < -wrapLim) ahead += wrapSpan;
+        if (ahead < 0) ahead += wrapSpan;
         const minGap = v.halfLen + o.halfLen + 0.9;
         const contactGap = v.halfLen + o.halfLen + 0.35;
         if (ahead > 0 && ahead < contactGap) {
@@ -1980,23 +2025,24 @@ export class AmbulanceGameEngine {
         }
       }
 
-      // 3. Stop cleanly if the player's ambulance physically occupies the lane right ahead
-      // (Note: NO pull-over or yielding when ambulance engine/siren/horn is active!)
-      const ambDx = this.playerX - v.x;
-      const ambDz = this.playerZ - v.z;
-      const ambAlong = ambDx * vFwdX + ambDz * vFwdZ;
-      const ambLat = Math.abs(ambDx * vRightX + ambDz * vRightZ);
-      const minAmbGap = v.halfLen + ambHalfLen + 1.1;
-      if (ambAlong > -1.0 && ambAlong < minAmbGap + 22 && ambLat < v.halfWid + 2.35) {
-        if (ambAlong <= minAmbGap) {
-          targetSpeed = 0;
-          shouldBrake = true;
-        } else {
-          const ambRatio = (ambAlong - minAmbGap) / 22;
-          const cap = Math.max(0.9, ambRatio * v.baseSpeed);
-          if (cap < targetSpeed) {
-            targetSpeed = cap;
-            shouldBrake = ambRatio < 0.45;
+      // 3. Ground vehicles stop if player ambulance physically occupies their lane ahead
+      if (!v.isFlyover) {
+        const ambDx = this.playerX - v.x;
+        const ambDz = this.playerZ - v.z;
+        const ambAlong = ambDx * vFwdX + ambDz * vFwdZ;
+        const ambLat = Math.abs(ambDx * vRightX + ambDz * vRightZ);
+        const minAmbGap = v.halfLen + ambHalfLen + 1.1;
+        if (ambAlong > -1.0 && ambAlong < minAmbGap + 22 && ambLat < v.halfWid + 2.35) {
+          if (ambAlong <= minAmbGap) {
+            targetSpeed = 0;
+            shouldBrake = true;
+          } else {
+            const ambRatio = (ambAlong - minAmbGap) / 22;
+            const cap = Math.max(0.9, ambRatio * v.baseSpeed);
+            if (cap < targetSpeed) {
+              targetSpeed = cap;
+              shouldBrake = ambRatio < 0.45;
+            }
           }
         }
       }
@@ -2022,12 +2068,24 @@ export class AmbulanceGameEngine {
       }
 
       v.s += v.dir * v.speed * dt;
-      const wrapLim = extent - 6;
       if (v.s > wrapLim) v.s = -wrapLim;
       if (v.s < -wrapLim) v.s = wrapLim;
 
       v.x = v.axis === 'x' ? v.s : v.roadCoord + v.currentLatOffset;
       v.z = v.axis === 'z' ? v.s : v.roadCoord + v.currentLatOffset;
+
+      // Update flyover deck elevation & approach ramp pitch smoothly
+      if (v.isFlyover) {
+        const elev = getFlyoverElevation(v.s, v.flyoverIndex);
+        v.y = elev.y;
+        const targetPitch =
+          elev.slopeAngle > 0
+            ? v.s * v.dir < -178
+              ? elev.slopeAngle
+              : -elev.slopeAngle
+            : 0;
+        v.pitch = THREE.MathUtils.damp(v.pitch, targetPitch, 9.0, dt);
+      }
 
       // Subtle realistic yaw turn when steering laterally around road work or police posts
       const dLat = v.currentLatOffset - prevLat;
@@ -2044,8 +2102,11 @@ export class AmbulanceGameEngine {
       v.mesh.visible = isVisible;
       if (!isVisible) continue;
 
-      v.mesh.position.set(v.x, 0, v.z);
+      v.mesh.position.set(v.x, v.y, v.z);
       v.mesh.rotation.y = v.yaw;
+      if (v.isFlyover) {
+        v.mesh.rotation.x = v.pitch;
+      }
 
       // Spin all wheels proportionally to forward rolling speed and wheel radius
       if (v.speed > 0.05) {
@@ -2203,9 +2264,10 @@ export class AmbulanceGameEngine {
       this.speedMs = -this.speedMs * 0.25;
     }
 
-    // 3. Exact 2D OBB crossing/touch collision against nearby traffic vehicles
+    // 3. Exact 2D OBB crossing/touch collision against nearby ground-level traffic vehicles
     for (let i = 0; i < this.traffic.length; i++) {
       const v = this.traffic[i];
+      if (v.y > 2.8) continue; // elevated on a flyover deck high above ground road
       const cdx = this.playerX - v.x;
       const cdz = this.playerZ - v.z;
       if (cdx * cdx + cdz * cdz > 196) continue; // fast broad-phase skip (>14m away)

@@ -316,7 +316,7 @@ export interface MinimapTrafficDot {
   x: number;
   z: number;
   yaw: number;
-  kind: 'car' | 'bus' | 'truck' | 'bike' | 'police' | 'hydra' | 'farana';
+  kind: 'car' | 'bus' | 'truck' | 'bike' | 'police' | 'taxi' | 'hydra' | 'farana';
 }
 
 export interface MinimapSignalDot {

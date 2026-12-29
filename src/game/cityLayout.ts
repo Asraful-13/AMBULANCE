@@ -496,6 +496,44 @@ export function getTrafficLanes(): TrafficLaneSpec[] {
   return lanes;
 }
 
+export interface FlyoverLaneSpec {
+  flyoverIndex: number;
+  roadCoord: number; // flyover Z coordinate
+  dir: 1 | -1; // +1 eastbound (+X), -1 westbound (-X)
+  laneCenterOffset: number;
+}
+
+export function getFlyoverLanes(): FlyoverLaneSpec[] {
+  const lanes: FlyoverLaneSpec[] = [];
+  FLYOVER_Z_LIST.forEach((fz, idx) => {
+    lanes.push({ flyoverIndex: idx, roadCoord: fz, dir: 1, laneCenterOffset: 2.85 });
+    lanes.push({ flyoverIndex: idx, roadCoord: fz, dir: -1, laneCenterOffset: -2.85 });
+  });
+  return lanes;
+}
+
+export function getFlyoverElevation(
+  x: number,
+  flyoverIndex: number
+): { y: number; slopeAngle: number } {
+  const deckY = 8.4 + (flyoverIndex % 2) * 0.6;
+  const deckTop = deckY + 0.675;
+  const flatHalf = 178; // mainLen / 2
+  const rampEnd = 272; // 178 + 94 ramp run
+  const absX = Math.abs(x);
+  if (absX <= flatHalf) {
+    return { y: deckTop, slopeAngle: 0 };
+  }
+  if (absX >= rampEnd) {
+    return { y: 0, slopeAngle: 0 };
+  }
+  const t = (rampEnd - absX) / (rampEnd - flatHalf);
+  return {
+    y: t * deckTop,
+    slopeAngle: Math.atan2(deckTop, rampEnd - flatHalf),
+  };
+}
+
 export type BarricadeStyle = 'jersey_rw' | 'jersey_yb' | 'median' | 'guardrail';
 
 export interface RoadBarricadeSpec {

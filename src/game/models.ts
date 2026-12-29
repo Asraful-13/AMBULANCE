@@ -1149,6 +1149,7 @@ export interface SharedTrafficMaterials {
   shadowMats: Map<number, THREE.MeshBasicMaterial>;
   destMat: THREE.MeshStandardMaterial | null;
   policeDecalMat: THREE.MeshBasicMaterial | null;
+  taxiTopperMat: THREE.MeshBasicMaterial | null;
 }
 
 interface TrafficWheelSpec {
@@ -1254,8 +1255,32 @@ export function getSharedTrafficMaterials(): SharedTrafficMaterials {
     shadowMats: new Map(),
     destMat: null,
     policeDecalMat: null,
+    taxiTopperMat: null,
   };
   return _sharedTrafficMats;
+}
+
+function getSharedTaxiTopperMat(): THREE.MeshBasicMaterial {
+  const mats = getSharedTrafficMaterials();
+  if (mats.taxiTopperMat) return mats.taxiTopperMat;
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 48;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#fef08a';
+  ctx.fillRect(0, 0, 128, 48);
+  ctx.strokeStyle = '#0f172a';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(3, 3, 122, 42);
+  ctx.fillStyle = '#0f172a';
+  ctx.font = 'bold 28px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('TAXI', 64, 25);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  mats.taxiTopperMat = new THREE.MeshBasicMaterial({ map: tex });
+  return mats.taxiTopperMat;
 }
 
 export function clearTrafficPrototypeCache(): void {
@@ -1417,7 +1442,7 @@ function bakeTrafficPrototype(
 }
 
 export function createTrafficVehicle(
-  kind: 'car' | 'bus' | 'truck' | 'bike' | 'police' | 'hydra' | 'farana',
+  kind: 'car' | 'bus' | 'truck' | 'bike' | 'police' | 'taxi' | 'hydra' | 'farana',
   colorHex: string,
   shadowTex: THREE.CanvasTexture,
   busDestSign?: THREE.CanvasTexture,
@@ -1425,7 +1450,8 @@ export function createTrafficVehicle(
 ): THREE.Group {
   const mats = getSharedTrafficMaterials();
   const isPolice = kind === 'police';
-  const effectiveColor = isPolice ? '#0f172a' : colorHex;
+  const isTaxi = kind === 'taxi';
+  const effectiveColor = isPolice ? '#0f172a' : isTaxi ? '#facc15' : colorHex;
   const cacheKey = `${kind}:${effectiveColor}`;
 
   let proto = _trafficProtoCache.get(cacheKey);
@@ -1436,7 +1462,7 @@ export function createTrafficVehicle(
     const { glassMat, darkMat, chromeMat, headMat, amberMat, plateMat } = mats;
     const tailMat = mats.tailNormalMat;
 
-    if (kind === 'car' || kind === 'police') {
+    if (kind === 'car' || kind === 'police' || kind === 'taxi') {
       const sh = new THREE.Mesh(
         new THREE.PlaneGeometry(2.6, 5.2),
         getShadowMat(shadowTex, 0.55)
@@ -1597,6 +1623,15 @@ export function createTrafficVehicle(
       [[-0.9, -1.28], [0.9, -1.28], [-0.9, 1.28], [0.9, 1.28]].forEach(([x, z]) => {
         wheels.push({ x, y: 0.35, z, radius: 0.35, width: 0.25 });
       });
+
+      if (isTaxi) {
+        const topper = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.22, 0.28), getSharedTaxiTopperMat());
+        topper.position.set(0, 1.56, 0.08);
+        src.add(topper);
+        const sideStripe = new THREE.Mesh(new THREE.BoxGeometry(1.74, 0.12, 2.5), darkMat);
+        sideStripe.position.set(0, 0.72, 0);
+        src.add(sideStripe);
+      }
 
       if (isPolice) {
         const pushBar = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.42, 0.14), darkMat);
@@ -4320,38 +4355,10 @@ function buildTaxiAndAmbulanceStand(
   });
 
   // 5b. Five parked bright yellow city taxis with glowing TAXI roof topper signs in east taxi bays
-  const taxiSignCanvas = document.createElement('canvas');
-  taxiSignCanvas.width = 128;
-  taxiSignCanvas.height = 48;
-  const tsctx = taxiSignCanvas.getContext('2d')!;
-  tsctx.fillStyle = '#fef08a';
-  tsctx.fillRect(0, 0, 128, 48);
-  tsctx.strokeStyle = '#0f172a';
-  tsctx.lineWidth = 6;
-  tsctx.strokeRect(3, 3, 122, 42);
-  tsctx.fillStyle = '#0f172a';
-  tsctx.font = 'bold 28px sans-serif';
-  tsctx.textAlign = 'center';
-  tsctx.textBaseline = 'middle';
-  tsctx.fillText('TAXI', 64, 25);
-  const taxiSignTex = new THREE.CanvasTexture(taxiSignCanvas);
-  taxiSignTex.colorSpace = THREE.SRGBColorSpace;
-  const taxiTopperMat = new THREE.MeshBasicMaterial({ map: taxiSignTex });
-  const checkerBlackMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.45 });
-
   for (const slot of taxiSlots) {
-    const taxi = createTrafficVehicle('car', '#facc15', textures.contactShadow);
+    const taxi = createTrafficVehicle('taxi', '#facc15', textures.contactShadow);
     taxi.position.set(slot.x, 0, slot.z);
     taxi.rotation.y = slot.yaw;
-
-    const topper = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.22, 0.28), taxiTopperMat);
-    topper.position.set(0, 1.56, 0.08);
-    taxi.add(topper);
-
-    const stripe = new THREE.Mesh(new THREE.BoxGeometry(1.74, 0.12, 2.5), checkerBlackMat);
-    stripe.position.set(0, 0.72, 0);
-    taxi.add(stripe);
-
     sg.add(taxi);
   }
 
@@ -4965,12 +4972,21 @@ function buildExpressFlyover(cityGroup: THREE.Group): void {
       g.add(band);
     });
 
-    // Approach sloped ramps dipping smoothly to ground outside the highways
+    // Crisp white dashed centerline & yellow lane shoulder markings on top of the express deck
+    const centerLineMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+    for (let dx = -170; dx <= 170; dx += 12) {
+      const dash = new THREE.Mesh(new THREE.BoxGeometry(5.5, 0.03, 0.28), centerLineMat);
+      dash.position.set(dx, deckY + 0.69, z);
+      g.add(dash);
+    }
+
+    // Approach sloped ramps dipping smoothly to ground outside the highways (x = ±178..±272)
     [-1, 1].forEach((side) => {
-      const rampLen = 88;
-      const angle = Math.atan2(deckY, rampLen);
-      const ramp = new THREE.Mesh(new THREE.BoxGeometry(Math.hypot(rampLen, deckY), 1.3, 13.4), concreteMat);
-      ramp.position.set(side * (mainLen / 2 + rampLen / 2), deckY / 2 - 0.1, z);
+      const rampLen = 94;
+      const deckTop = deckY + 0.675;
+      const angle = Math.atan2(deckTop, rampLen);
+      const ramp = new THREE.Mesh(new THREE.BoxGeometry(Math.hypot(rampLen, deckTop), 1.3, 13.4), concreteMat);
+      ramp.position.set(side * (mainLen / 2 + rampLen / 2), deckTop / 2 - 0.65, z);
       ramp.rotation.z = side === 1 ? -angle : angle;
       ramp.castShadow = true;
       ramp.receiveShadow = true;

@@ -287,6 +287,8 @@ export function Minimap({ hud }: MinimapProps) {
           ? pFlash ? '#ff1744' : '#2979ff'
           : t.kind === 'bus'
           ? '#f59e0b'
+          : t.kind === 'taxi'
+          ? '#facc15'
           : t.kind === 'truck'
           ? '#94a3b8'
           : '#38bdf8';
