@@ -21,8 +21,12 @@ export const RAIL_CROSSINGS = [
 export const ROAD_WIDTH = 16; // -8 to +8 from line center
 export const ROAD_HALF = ROAD_WIDTH / 2;
 export const SIDEWALK_WIDTH = 4;
-export const LANE_OFFSET = 3.8; // right-hand driving lane center
-export const PULLOVER_OFFSET = 6.2; // shifted right when siren is active
+export const INNER_LANE_OFFSET = 2.05; // left / fast overtaking lane near center divider
+export const OUTER_LANE_OFFSET = 5.65; // right / cruising lane near roadside curb
+export const LANE_OFFSET = 3.8; // carriageway center reference
+export const PULLOVER_OFFSET = 6.15; // shifted right near curb when yielding for ambulance
+export const FLYOVER_INNER_OFFSET = 1.75; // flyover fast inner lane
+export const FLYOVER_OUTER_OFFSET = 4.35; // flyover cruising outer lane
 
 export const WORLD_BOUND_X = 340; // outer guardrail X (±340 => 680m wide)
 export const WORLD_BOUND_Z = 860; // outer guardrail Z (±860 => 1,720m long!)
@@ -481,17 +485,47 @@ export interface TrafficLaneSpec {
   roadCoord: number;
   dir: 1 | -1;
   laneCenterOffset: number;
+  innerOffset: number;
+  outerOffset: number;
 }
 
 export function getTrafficLanes(): TrafficLaneSpec[] {
   const lanes: TrafficLaneSpec[] = [];
   for (const rx of ROAD_X_LINES) {
-    lanes.push({ axis: 'z', roadCoord: rx, dir: 1, laneCenterOffset: -LANE_OFFSET }); // southbound (+Z)
-    lanes.push({ axis: 'z', roadCoord: rx, dir: -1, laneCenterOffset: LANE_OFFSET }); // northbound (-Z)
+    lanes.push({
+      axis: 'z',
+      roadCoord: rx,
+      dir: 1,
+      laneCenterOffset: -LANE_OFFSET,
+      innerOffset: -INNER_LANE_OFFSET,
+      outerOffset: -OUTER_LANE_OFFSET,
+    }); // southbound (+Z)
+    lanes.push({
+      axis: 'z',
+      roadCoord: rx,
+      dir: -1,
+      laneCenterOffset: LANE_OFFSET,
+      innerOffset: INNER_LANE_OFFSET,
+      outerOffset: OUTER_LANE_OFFSET,
+    }); // northbound (-Z)
   }
   for (const rz of ROAD_Z_LINES) {
-    lanes.push({ axis: 'x', roadCoord: rz, dir: 1, laneCenterOffset: LANE_OFFSET }); // eastbound (+X)
-    lanes.push({ axis: 'x', roadCoord: rz, dir: -1, laneCenterOffset: -LANE_OFFSET }); // westbound (-X)
+    lanes.push({
+      axis: 'x',
+      roadCoord: rz,
+      dir: 1,
+      laneCenterOffset: LANE_OFFSET,
+      innerOffset: INNER_LANE_OFFSET,
+      outerOffset: OUTER_LANE_OFFSET,
+    }); // eastbound (+X)
+    lanes.push({
+      axis: 'x',
+      roadCoord: rz,
+      dir: -1,
+      laneCenterOffset: -LANE_OFFSET,
+      innerOffset: -INNER_LANE_OFFSET,
+      outerOffset: -OUTER_LANE_OFFSET,
+    }); // westbound (-X)
   }
   return lanes;
 }
@@ -501,13 +535,29 @@ export interface FlyoverLaneSpec {
   roadCoord: number; // flyover Z coordinate
   dir: 1 | -1; // +1 eastbound (+X), -1 westbound (-X)
   laneCenterOffset: number;
+  innerOffset: number;
+  outerOffset: number;
 }
 
 export function getFlyoverLanes(): FlyoverLaneSpec[] {
   const lanes: FlyoverLaneSpec[] = [];
   FLYOVER_Z_LIST.forEach((fz, idx) => {
-    lanes.push({ flyoverIndex: idx, roadCoord: fz, dir: 1, laneCenterOffset: 2.85 });
-    lanes.push({ flyoverIndex: idx, roadCoord: fz, dir: -1, laneCenterOffset: -2.85 });
+    lanes.push({
+      flyoverIndex: idx,
+      roadCoord: fz,
+      dir: 1,
+      laneCenterOffset: 2.85,
+      innerOffset: FLYOVER_INNER_OFFSET,
+      outerOffset: FLYOVER_OUTER_OFFSET,
+    });
+    lanes.push({
+      flyoverIndex: idx,
+      roadCoord: fz,
+      dir: -1,
+      laneCenterOffset: -2.85,
+      innerOffset: -FLYOVER_INNER_OFFSET,
+      outerOffset: -FLYOVER_OUTER_OFFSET,
+    });
   });
   return lanes;
 }

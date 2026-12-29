@@ -7,6 +7,7 @@ import {
   Camera,
   ChevronLeft,
   ChevronRight,
+  ChevronsUp,
   Coins,
   Fuel,
   Heart,
@@ -39,6 +40,7 @@ interface GameHudProps {
   onStopEngine: () => void;
   onToggleGear: (next: GearMode) => void;
   onToggleSiren: () => void;
+  onToggleOvertakeSignal: () => void;
   onToggleHeadlights: () => void;
   onToggleIndicator: (side: 'left' | 'right') => void;
   onCycleCamera: () => CameraMode;
@@ -68,6 +70,7 @@ export function GameHud({
   onStopEngine,
   onToggleGear,
   onToggleSiren,
+  onToggleOvertakeSignal,
   onToggleHeadlights,
   onToggleIndicator,
   onCycleCamera,
@@ -94,14 +97,18 @@ export function GameHud({
   });
 
   const healthColor =
-    hud.patientHealth > 60 ? 'bg-emerald-500' : hud.patientHealth > 30 ? 'bg-amber-400' : 'bg-red-500';
+    hud.patientHealth > 60
+      ? 'bg-gradient-to-r from-emerald-600 to-emerald-400'
+      : hud.patientHealth > 30
+      ? 'bg-gradient-to-r from-amber-600 to-amber-400'
+      : 'bg-gradient-to-r from-red-700 to-red-500';
   const fuelPctRounded = Math.round(Math.max(0, Math.min(100, hud.fuelPct)));
   const fuelColor =
     hud.fuelPct > 50
-      ? 'bg-emerald-500'
+      ? 'bg-gradient-to-r from-emerald-600 to-emerald-400'
       : hud.fuelPct >= 20
-      ? 'bg-amber-400'
-      : 'bg-red-500 animate-pulse';
+      ? 'bg-gradient-to-r from-amber-600 to-amber-400'
+      : 'bg-gradient-to-r from-red-700 to-red-500';
   const cameraLabel = hud.cameraMode === 'behind' ? 'Behind' : hud.cameraMode === 'driver' ? 'Driver' : 'Top';
 
   return (
@@ -115,14 +122,14 @@ export function GameHud({
 
         {/* Top-Center: Direction Arrow + Timer + Patient Health */}
         <div className="flex flex-col items-center gap-1.5 min-w-0">
-          <div className="flex items-center gap-2.5 sm:gap-3.5 px-3 py-1.5 rounded-lg bg-slate-950/88 border border-white/15 shadow-lg">
-            {/* Rotating Direction Arrow */}
+          <div className="flex items-center gap-2.5 sm:gap-3.5 px-3.5 py-1.5 rounded-xl bg-[#060b14]/94 border border-white/15 shadow-[0_10px_28px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.12)]">
+            {/* Rotating Direction Arrow + Mission Phase */}
             <div className="flex items-center gap-1.5">
               <div
                 className={`w-7 h-7 rounded-full flex items-center justify-center border ${
                   hud.phase === 'to_hospital' || hud.phase === 'dropping_off'
-                    ? 'bg-red-500/20 border-red-400/60 text-red-400'
-                    : 'bg-emerald-500/20 border-emerald-400/60 text-emerald-400'
+                    ? 'bg-red-900/65 border-red-400/75 text-red-300 shadow-[0_0_10px_rgba(220,38,38,0.45)]'
+                    : 'bg-emerald-900/65 border-emerald-400/75 text-emerald-300 shadow-[0_0_10px_rgba(16,185,129,0.4)]'
                 }`}
               >
                 <Navigation
@@ -130,11 +137,20 @@ export function GameHud({
                   style={{ transform: `rotate(${hud.targetBearingDeg}deg)` }}
                 />
               </div>
+              <span
+                className={`hidden sm:inline-block text-[10px] font-bold tracking-wider uppercase px-1.5 py-0.5 rounded border ${
+                  hud.phase === 'to_hospital' || hud.phase === 'dropping_off'
+                    ? 'bg-red-950/90 border-red-500/45 text-red-300'
+                    : 'bg-emerald-950/90 border-emerald-500/45 text-emerald-300'
+                }`}
+              >
+                {hud.phase === 'to_hospital' || hud.phase === 'dropping_off' ? 'Hospital' : 'Pickup'}
+              </span>
             </div>
 
             {/* Timer & Level */}
             <div className="text-center">
-              <div className="text-[10px] text-slate-400 leading-none">
+              <div className="text-[10px] text-slate-400 font-semibold leading-none">
                 L{hud.levelNumber} · Time
               </div>
               <div
@@ -152,13 +168,13 @@ export function GameHud({
             {/* Patient Health Bar */}
             <div className="w-20 sm:w-28">
               <div className="flex items-center justify-between text-[10px] leading-none mb-1">
-                <span className="flex items-center gap-0.5 text-slate-300">
-                  <Heart className="w-3 h-3 text-red-400 fill-red-400" />
+                <span className="flex items-center gap-0.5 text-slate-300 font-semibold">
+                  <Heart className="w-3 h-3 text-red-500 fill-red-500" />
                   Health
                 </span>
                 <span className="font-display tabular-nums font-bold text-white">{hud.patientHealth}%</span>
               </div>
-              <div className="h-2 w-full rounded-full bg-slate-800 overflow-hidden">
+              <div className="h-2 w-full rounded-full bg-slate-900 border border-white/10 overflow-hidden">
                 <div
                   className={`h-full transition-all duration-150 ${healthColor}`}
                   style={{ width: `${Math.max(0, Math.min(100, hud.patientHealth))}%` }}
@@ -184,7 +200,7 @@ export function GameHud({
                   {fuelPctRounded}% · {formatTimer(hud.fuelTimeLeftSec)}
                 </span>
               </div>
-              <div className="h-2 w-full rounded-full bg-slate-800 overflow-hidden">
+              <div className="h-2 w-full rounded-full bg-slate-900 border border-white/10 overflow-hidden">
                 <div
                   className={`h-full transition-all duration-150 ${fuelColor}`}
                   style={{ width: `${fuelPctRounded}%` }}
@@ -239,7 +255,7 @@ export function GameHud({
 
         {/* Top-Right: Coins + Camera + Pause */}
         <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2">
-          <div className="px-2.5 py-1.5 rounded-lg bg-slate-950/88 border border-white/15 flex items-center gap-1.5">
+          <div className="px-2.5 py-1.5 rounded-xl bg-[#060b14]/94 border border-amber-400/30 shadow-[0_6px_16px_rgba(0,0,0,0.6)] flex items-center gap-1.5">
             <Coins className="w-4 h-4 text-amber-400" />
             <span className="font-display text-sm sm:text-base font-bold tabular-nums text-amber-300">
               {totalCoins}
@@ -250,10 +266,10 @@ export function GameHud({
             type="button"
             onClick={onCycleTimeOfDay}
             aria-label="Toggle day or night mode"
-            className={`h-9 px-2 rounded-lg border flex items-center gap-1 text-xs font-semibold transition cursor-pointer whitespace-nowrap active:scale-95 ${
+            className={`h-9 px-2.5 rounded-xl border flex items-center gap-1 text-xs font-semibold transition cursor-pointer whitespace-nowrap active:scale-95 shadow-md ${
               hud.isNight
-                ? 'bg-indigo-900/90 border-amber-300/60 text-amber-200'
-                : 'bg-slate-950/88 hover:bg-slate-800 border-white/20 text-amber-300'
+                ? 'bg-indigo-950/95 border-amber-300/60 text-amber-200'
+                : 'bg-[#060b14]/94 hover:bg-slate-800 border-white/20 text-amber-300'
             }`}
           >
             {hud.isNight ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
@@ -266,12 +282,12 @@ export function GameHud({
             type="button"
             onClick={hud.cameraRotated && !hud.autoRotate360 ? onResetCamera : onToggle360}
             aria-label={hud.cameraRotated && !hud.autoRotate360 ? 'Reset 360 camera' : 'Toggle 360 degree rotation'}
-            className={`h-9 px-2.5 rounded-lg border flex items-center gap-1 text-xs font-semibold transition cursor-pointer whitespace-nowrap active:scale-95 ${
+            className={`h-9 px-2.5 rounded-xl border flex items-center gap-1 text-xs font-semibold transition cursor-pointer whitespace-nowrap active:scale-95 shadow-md ${
               hud.autoRotate360
-                ? 'bg-sky-600 border-sky-300 text-white'
+                ? 'bg-sky-700 border-sky-300 text-white'
                 : hud.cameraRotated
-                ? 'bg-amber-500/90 border-amber-200 text-slate-950'
-                : 'bg-slate-950/88 hover:bg-slate-800 border-white/20 text-sky-200'
+                ? 'bg-amber-500 border-amber-200 text-slate-950'
+                : 'bg-[#060b14]/94 hover:bg-slate-800 border-white/20 text-sky-200'
             }`}
           >
             <Rotate3d className="w-4 h-4" />
@@ -284,7 +300,7 @@ export function GameHud({
             type="button"
             onClick={onCycleCamera}
             aria-label="Switch camera view"
-            className="h-9 px-2.5 rounded-lg bg-slate-950/88 hover:bg-slate-800 active:scale-95 border border-white/20 text-white flex items-center gap-1.5 text-xs font-semibold transition cursor-pointer whitespace-nowrap"
+            className="h-9 px-2.5 rounded-xl bg-[#060b14]/94 hover:bg-slate-800 active:scale-95 border border-white/20 text-white flex items-center gap-1.5 text-xs font-semibold transition cursor-pointer whitespace-nowrap shadow-md"
           >
             <Camera className="w-4 h-4 text-sky-300" />
             <span className="hidden sm:inline">{cameraLabel}</span>
@@ -294,7 +310,7 @@ export function GameHud({
             type="button"
             onClick={onPause}
             aria-label="Pause game"
-            className="w-9 h-9 rounded-lg bg-slate-950/88 hover:bg-slate-800 active:scale-95 border border-white/20 text-white flex items-center justify-center transition cursor-pointer"
+            className="w-9 h-9 rounded-xl bg-[#060b14]/94 hover:bg-slate-800 active:scale-95 border border-white/20 text-white flex items-center justify-center transition cursor-pointer shadow-md"
           >
             <Pause className="w-4 h-4" />
           </button>
@@ -398,12 +414,12 @@ export function GameHud({
               type="button"
               onClick={() => onToggleIndicator('left')}
               aria-label="Left indicator"
-              className={`touch-game h-10 px-3 rounded-lg border flex items-center gap-1 text-xs font-bold transition cursor-pointer ${
+              className={`touch-game h-10 px-3 rounded-lg border flex items-center gap-1 text-xs font-bold transition cursor-pointer shadow-[inset_0_1px_0_rgba(255,255,255,0.18)] ${
                 hud.indicator === 'left' && hud.indicatorBlinkLit
-                  ? 'bg-amber-400 border-amber-200 text-slate-950'
+                  ? 'bg-amber-400 border-amber-200 text-slate-950 shadow-[0_0_12px_rgba(251,191,36,0.55)]'
                   : hud.indicator === 'left'
                   ? 'bg-amber-500/40 border-amber-400 text-amber-200'
-                  : 'bg-slate-950/85 border-white/20 text-slate-200 hover:bg-slate-800'
+                  : 'bg-slate-950/90 border-white/20 text-slate-200 hover:bg-slate-800'
               }`}
             >
               <ChevronLeft className="w-4 h-4" />
@@ -413,12 +429,12 @@ export function GameHud({
               type="button"
               onClick={() => onToggleIndicator('right')}
               aria-label="Right indicator"
-              className={`touch-game h-10 px-3 rounded-lg border flex items-center gap-1 text-xs font-bold transition cursor-pointer ${
+              className={`touch-game h-10 px-3 rounded-lg border flex items-center gap-1 text-xs font-bold transition cursor-pointer shadow-[inset_0_1px_0_rgba(255,255,255,0.18)] ${
                 hud.indicator === 'right' && hud.indicatorBlinkLit
-                  ? 'bg-amber-400 border-amber-200 text-slate-950'
+                  ? 'bg-amber-400 border-amber-200 text-slate-950 shadow-[0_0_12px_rgba(251,191,36,0.55)]'
                   : hud.indicator === 'right'
                   ? 'bg-amber-500/40 border-amber-400 text-amber-200'
-                  : 'bg-slate-950/85 border-white/20 text-slate-200 hover:bg-slate-800'
+                  : 'bg-slate-950/90 border-white/20 text-slate-200 hover:bg-slate-800'
               }`}
             >
               <span>R</span>
@@ -463,16 +479,22 @@ export function GameHud({
           )}
         </div>
 
-        {/* Center-Bottom Speedometer (compact) */}
-        <div className="hidden md:flex flex-col items-center px-3.5 py-1.5 rounded-lg bg-slate-950/85 border border-white/15">
-          <div className="flex items-baseline gap-1">
-            <span className="font-display text-2xl font-bold tabular-nums text-white leading-none">
+        {/* Center-Bottom Speedometer Console */}
+        <div className="hidden md:flex flex-col items-center px-4 py-2 rounded-xl bg-[#060b14]/94 border border-white/15 shadow-[0_10px_28px_rgba(0,0,0,0.7),inset_0_1px_0_rgba(255,255,255,0.12)] min-w-[190px]">
+          <div className="flex items-baseline gap-1.5">
+            <span className="font-display text-3xl font-bold tabular-nums text-white leading-none">
               {hud.speedKmh}
             </span>
-            <span className="text-[10px] font-semibold text-slate-400">km/h</span>
+            <span className="text-[11px] font-bold tracking-wider text-amber-400">KM/H</span>
+          </div>
+          <div className="w-full h-1.5 rounded-full bg-slate-900 border border-white/10 overflow-hidden mt-1.5">
+            <div
+              className="h-full bg-gradient-to-r from-emerald-500 via-amber-400 to-red-600 transition-all duration-75"
+              style={{ width: `${Math.min(100, Math.round((hud.speedKmh / 140) * 100))}%` }}
+            />
           </div>
           {showKeyHints && (
-            <div className="text-[10px] text-slate-400 whitespace-nowrap mt-0.5">
+            <div className="text-[10px] text-slate-400 whitespace-nowrap mt-1">
               Drag 360° · Wheel Zoom · R Center · C Cam · WASD/Arrows · E Engine
             </div>
           )}
@@ -487,10 +509,10 @@ export function GameHud({
               type="button"
               onClick={onStartEngine}
               aria-label="Start engine"
-              className={`touch-game w-11 h-11 sm:w-12 sm:h-12 rounded-full border-2 flex flex-col items-center justify-center text-[8px] font-bold leading-none transition cursor-pointer active:scale-90 shadow-lg ${
+              className={`touch-game w-11 h-11 sm:w-12 sm:h-12 rounded-full border-2 flex flex-col items-center justify-center text-[8px] font-bold leading-none transition cursor-pointer active:scale-90 ${
                 hud.engineOn
-                  ? 'bg-emerald-500/40 border-emerald-300 text-emerald-100 shadow-[0_0_12px_rgba(16,185,129,0.6)]'
-                  : 'bg-emerald-600/95 border-emerald-200 text-white hover:bg-emerald-500 shadow-[0_0_12px_rgba(16,185,129,0.7)]'
+                  ? 'bg-emerald-500/40 border-emerald-300 text-emerald-100 shadow-[0_0_12px_rgba(16,185,129,0.6),inset_0_1px_0_rgba(255,255,255,0.28)]'
+                  : 'bg-emerald-600/95 border-emerald-200 text-white hover:bg-emerald-500 shadow-[0_0_12px_rgba(16,185,129,0.7),inset_0_1px_0_rgba(255,255,255,0.3)]'
               }`}
             >
               <Power className="w-3.5 h-3.5 mb-0.5" />
@@ -502,10 +524,10 @@ export function GameHud({
               type="button"
               onClick={onStopEngine}
               aria-label="Stop engine"
-              className={`touch-game w-11 h-11 sm:w-12 sm:h-12 rounded-full border-2 flex flex-col items-center justify-center text-[8px] font-bold leading-none transition cursor-pointer active:scale-90 shadow-lg ${
+              className={`touch-game w-11 h-11 sm:w-12 sm:h-12 rounded-full border-2 flex flex-col items-center justify-center text-[8px] font-bold leading-none transition cursor-pointer active:scale-90 ${
                 !hud.engineOn
-                  ? 'bg-slate-900/90 border-white/20 text-slate-400'
-                  : 'bg-red-800/95 border-red-300 text-red-50 hover:bg-red-700'
+                  ? 'bg-slate-900/95 border-white/20 text-slate-400 shadow-[0_4px_12px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(255,255,255,0.14)]'
+                  : 'bg-red-800/95 border-red-300 text-red-50 hover:bg-red-700 shadow-[0_4px_14px_rgba(185,28,28,0.5),inset_0_1px_0_rgba(255,255,255,0.25)]'
               }`}
             >
               <Square className="w-3 h-3 fill-current mb-0.5" />
@@ -517,14 +539,29 @@ export function GameHud({
               type="button"
               onClick={onToggleHeadlights}
               aria-label="Toggle ambulance lights"
-              className={`touch-game w-11 h-11 sm:w-12 sm:h-12 rounded-full border-2 flex flex-col items-center justify-center text-[8px] font-bold leading-none transition cursor-pointer active:scale-90 shadow-lg ${
+              className={`touch-game w-11 h-11 sm:w-12 sm:h-12 rounded-full border-2 flex flex-col items-center justify-center text-[8px] font-bold leading-none transition cursor-pointer active:scale-90 ${
                 hud.headlightsOn
-                  ? 'bg-amber-400 border-amber-100 text-slate-950 shadow-[0_0_14px_rgba(251,191,36,0.8)]'
-                  : 'bg-slate-950/90 border-amber-400/50 text-amber-200 hover:bg-slate-800'
+                  ? 'bg-amber-400 border-amber-100 text-slate-950 shadow-[0_0_14px_rgba(251,191,36,0.8),inset_0_1px_0_rgba(255,255,255,0.45)]'
+                  : 'bg-slate-950/92 border-amber-400/50 text-amber-200 hover:bg-slate-800 shadow-[0_4px_12px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(255,255,255,0.16)]'
               }`}
             >
               <Lightbulb className="w-3.5 h-3.5 mb-0.5" />
               <span>LIGHT</span>
+            </button>
+
+            {/* PASS (Overtake Lane Clear) */}
+            <button
+              type="button"
+              onClick={onToggleOvertakeSignal}
+              aria-label="Toggle overtake clear-lane signal"
+              className={`touch-game w-11 h-11 sm:w-12 sm:h-12 rounded-full border-2 flex flex-col items-center justify-center text-[8px] font-bold leading-none cursor-pointer transition active:scale-90 ${
+                hud.overtakeSignalOn
+                  ? 'bg-sky-500 border-white text-slate-950 shadow-[0_0_16px_rgba(56,189,248,0.9),inset_0_1px_0_rgba(255,255,255,0.45)]'
+                  : 'bg-slate-950/92 border-sky-400/65 text-sky-200 hover:bg-slate-800 shadow-[0_4px_12px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(255,255,255,0.16)]'
+              }`}
+            >
+              <ChevronsUp className="w-4 h-4 mb-0.5" />
+              <span>PASS</span>
             </button>
 
             {/* SIREN */}
@@ -532,10 +569,10 @@ export function GameHud({
               type="button"
               onClick={onToggleSiren}
               aria-label="Toggle siren"
-              className={`touch-game w-11 h-11 sm:w-12 sm:h-12 rounded-full border-2 flex flex-col items-center justify-center text-[8px] font-bold leading-none cursor-pointer transition active:scale-90 shadow-lg ${
+              className={`touch-game w-11 h-11 sm:w-12 sm:h-12 rounded-full border-2 flex flex-col items-center justify-center text-[8px] font-bold leading-none cursor-pointer transition active:scale-90 ${
                 hud.sirenOn
-                  ? 'bg-red-600 border-white text-white shadow-[0_0_18px_rgba(255,0,0,0.95)]'
-                  : 'bg-red-950/92 border-red-500/75 text-red-200 hover:bg-red-900'
+                  ? 'bg-red-600 border-white text-white shadow-[0_0_18px_rgba(255,0,0,0.95),inset_0_1px_0_rgba(255,255,255,0.35)]'
+                  : 'bg-red-950/92 border-red-500/75 text-red-200 hover:bg-red-900 shadow-[0_4px_12px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(255,255,255,0.16)]'
               }`}
             >
               <Siren className="w-4 h-4 mb-0.5" />
@@ -551,9 +588,9 @@ export function GameHud({
                 type="button"
                 aria-label="Toggle drive or reverse gear"
                 onClick={() => onToggleGear(hud.gear === 'D' ? 'R' : 'D')}
-                className={`touch-game w-11 h-11 sm:w-12 sm:h-12 rounded-full border-2 flex flex-col items-center justify-center leading-none cursor-pointer transition active:scale-90 shadow-lg ${
+                className={`touch-game w-11 h-11 sm:w-12 sm:h-12 rounded-full border-2 flex flex-col items-center justify-center leading-none cursor-pointer transition active:scale-90 shadow-[0_4px_12px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.38)] ${
                   hud.gear === 'D'
-                    ? 'bg-sky-500/90 border-sky-200 text-slate-950'
+                    ? 'bg-sky-500/95 border-sky-200 text-slate-950'
                     : 'bg-amber-400 border-amber-100 text-slate-950'
                 }`}
               >
@@ -567,7 +604,7 @@ export function GameHud({
                 type="button"
                 aria-label="Horn"
                 {...bindHold('hornNormal')}
-                className="touch-game w-11 h-11 sm:w-12 sm:h-12 rounded-full border-2 bg-slate-950/92 active:bg-sky-400 active:text-slate-950 border-sky-400/70 text-sky-200 flex flex-col items-center justify-center text-[8px] font-bold leading-none cursor-pointer shadow-lg transition active:scale-90"
+                className="touch-game w-11 h-11 sm:w-12 sm:h-12 rounded-full border-2 bg-slate-950/92 active:bg-sky-400 active:text-slate-950 border-sky-400/70 text-sky-200 flex flex-col items-center justify-center text-[8px] font-bold leading-none cursor-pointer shadow-[0_4px_12px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.18)] transition active:scale-90"
               >
                 <Volume2 className="w-3.5 h-3.5 mb-0.5" />
                 <span>HORN</span>
@@ -577,7 +614,7 @@ export function GameHud({
                 type="button"
                 aria-label="Air horn"
                 {...bindHold('hornAir')}
-                className="touch-game w-11 h-11 sm:w-12 sm:h-12 rounded-full border-2 bg-slate-950/92 active:bg-amber-400 active:text-slate-950 border-amber-400/75 text-amber-200 flex flex-col items-center justify-center text-[8px] font-bold leading-none cursor-pointer shadow-lg transition active:scale-90"
+                className="touch-game w-11 h-11 sm:w-12 sm:h-12 rounded-full border-2 bg-slate-950/92 active:bg-amber-400 active:text-slate-950 border-amber-400/75 text-amber-200 flex flex-col items-center justify-center text-[8px] font-bold leading-none cursor-pointer shadow-[0_4px_12px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.18)] transition active:scale-90"
               >
                 <Megaphone className="w-3.5 h-3.5 mb-0.5" />
                 <span>AIR</span>

@@ -18,7 +18,17 @@ export type SteeringMode = 'buttons' | 'wheel' | 'tilt';
 
 export type IndicatorState = 'off' | 'left' | 'right';
 
-export type VehicleId = 'ambulance_4w' | 'ambulance_10w' | 'air_helicopter';
+export type TrafficOvertakeMode = 'auto_yield' | 'siren_only';
+
+export type VehicleId =
+  | 'ambulance_4w'
+  | 'ambulance_suv'
+  | 'ambulance_box'
+  | 'ambulance_pickup'
+  | 'ambulance_6x6'
+  | 'ambulance_aero'
+  | 'ambulance_10w'
+  | 'ambulance_vip';
 
 export type StageNumber = 1 | 2 | 3;
 
@@ -30,69 +40,178 @@ export interface AmbulanceColorOption {
 }
 
 export const AMBULANCE_COLORS: AmbulanceColorOption[] = [
-  { id: 'rescue_white', name: 'Rescue White', hex: '#f1f5f9', accentHex: '#dc2626' },
-  { id: 'crimson_red', name: 'Crimson Red', hex: '#dc2626', accentHex: '#f8fafc' },
-  { id: 'safety_yellow', name: 'Safety Yellow', hex: '#facc15', accentHex: '#0f172a' },
-  { id: 'triage_orange', name: 'Rescue Orange', hex: '#ea580c', accentHex: '#f8fafc' },
-  { id: 'metro_blue', name: 'Metro Blue', hex: '#2563eb', accentHex: '#f8fafc' },
-  { id: 'emerald_ems', name: 'Medic Green', hex: '#059669', accentHex: '#f8fafc' },
-  { id: 'slate_silver', name: 'Silver Alloy', hex: '#94a3b8', accentHex: '#dc2626' },
-  { id: 'navy_unit', name: 'Night Navy', hex: '#1e3a8a', accentHex: '#facc15' },
-  { id: 'teal_coastal', name: 'Coastal Teal', hex: '#0d9488', accentHex: '#f8fafc' },
-  { id: 'burgundy_vip', name: 'Deep Maroon', hex: '#7f1d1d', accentHex: '#fde047' },
+  { id: 'rescue_white', name: 'Rescue White', hex: '#e2e8f0', accentHex: '#b91c1c' },
+  { id: 'crimson_red', name: 'Crimson Red', hex: '#b91c1c', accentHex: '#f8fafc' },
+  { id: 'safety_yellow', name: 'Safety Yellow', hex: '#eab308', accentHex: '#090d16' },
+  { id: 'triage_orange', name: 'Rescue Orange', hex: '#c2410c', accentHex: '#f8fafc' },
+  { id: 'metro_blue', name: 'Metro Blue', hex: '#1d4ed8', accentHex: '#f8fafc' },
+  { id: 'emerald_ems', name: 'Medic Green', hex: '#047857', accentHex: '#f8fafc' },
+  { id: 'slate_silver', name: 'Silver Alloy', hex: '#64748b', accentHex: '#b91c1c' },
+  { id: 'navy_unit', name: 'Night Navy', hex: '#172554', accentHex: '#facc15' },
+  { id: 'teal_coastal', name: 'Coastal Teal', hex: '#0f766e', accentHex: '#f8fafc' },
+  { id: 'burgundy_vip', name: 'Deep Maroon', hex: '#6b0f1a', accentHex: '#facc15' },
 ];
 
 export interface VehicleCatalogItem {
   id: VehicleId;
+  order: number;
   name: string;
   stage: StageNumber;
   subtitle: string;
+  designSummary: string;
   price: number;
   wheelsLabel: string;
   speedStat: number;
   handlingStat: number;
   durabilityStat: number;
+  maxForwardMs: number;
+  accelMult: number;
+  turnMult: number;
   availableNow: boolean;
 }
 
 export const VEHICLE_CATALOG: VehicleCatalogItem[] = [
   {
     id: 'ambulance_4w',
+    order: 1,
     name: 'City Sprinter',
     stage: 1,
-    subtitle: '4-Wheeler Ambulance',
+    subtitle: 'Level 1 Starter Ambulance',
+    designSummary: 'High-roof Sprinter EMS van',
     price: 0,
-    wheelsLabel: '4×4 Drive',
+    wheelsLabel: '4×4 Van',
     speedStat: 82,
     handlingStat: 90,
     durabilityStat: 65,
+    maxForwardMs: 35.0,
+    accelMult: 1.0,
+    turnMult: 1.0,
+    availableNow: true,
+  },
+  {
+    id: 'ambulance_suv',
+    order: 2,
+    name: 'Rapid Interceptor SUV',
+    stage: 1,
+    subtitle: 'Fast First-Responder SUV',
+    designSummary: 'Sport responder SUV with bull-bar',
+    price: 450,
+    wheelsLabel: 'AWD SUV',
+    speedStat: 90,
+    handlingStat: 95,
+    durabilityStat: 72,
+    maxForwardMs: 38.5,
+    accelMult: 1.14,
+    turnMult: 1.1,
+    availableNow: true,
+  },
+  {
+    id: 'ambulance_box',
+    order: 3,
+    name: 'Modular Type-I Box',
+    stage: 1,
+    subtitle: 'Heavy ICU Box Ambulance',
+    designSummary: 'Pickup cab with square ICU cabin',
+    price: 900,
+    wheelsLabel: '4×4 Box',
+    speedStat: 84,
+    handlingStat: 80,
+    durabilityStat: 88,
+    maxForwardMs: 36.2,
+    accelMult: 1.04,
+    turnMult: 0.94,
+    availableNow: true,
+  },
+  {
+    id: 'ambulance_pickup',
+    order: 4,
+    name: 'Outback 4×4 Rescue',
+    stage: 2,
+    subtitle: 'Lifted All-Terrain Rescue',
+    designSummary: 'Lifted 4×4 truck with canopy rig',
+    price: 1400,
+    wheelsLabel: 'Lifted 4×4',
+    speedStat: 88,
+    handlingStat: 85,
+    durabilityStat: 90,
+    maxForwardMs: 37.8,
+    accelMult: 1.1,
+    turnMult: 1.02,
+    availableNow: true,
+  },
+  {
+    id: 'ambulance_6x6',
+    order: 5,
+    name: 'Tactical 6×6 Medic',
+    stage: 2,
+    subtitle: '6-Wheel Armored Ambulance',
+    designSummary: 'Triple-axle armored rescue unit',
+    price: 2100,
+    wheelsLabel: '6×6 Axle',
+    speedStat: 87,
+    handlingStat: 78,
+    durabilityStat: 96,
+    maxForwardMs: 37.2,
+    accelMult: 1.08,
+    turnMult: 0.92,
+    availableNow: true,
+  },
+  {
+    id: 'ambulance_aero',
+    order: 6,
+    name: 'Turbo Aero Medic',
+    stage: 2,
+    subtitle: 'High-Speed Wedge Interceptor',
+    designSummary: 'Aerodynamic nose & rear aero wing',
+    price: 3000,
+    wheelsLabel: 'Sport 4×4',
+    speedStat: 97,
+    handlingStat: 94,
+    durabilityStat: 76,
+    maxForwardMs: 42.0,
+    accelMult: 1.24,
+    turnMult: 1.12,
     availableNow: true,
   },
   {
     id: 'ambulance_10w',
-    name: 'Heavy Rescue Rig',
-    stage: 2,
-    subtitle: '10-Wheeler Ambulance',
-    price: 850,
-    wheelsLabel: '10-Wheel Heavy',
-    speedStat: 68,
-    handlingStat: 56,
-    durabilityStat: 96,
-    availableNow: false,
+    order: 7,
+    name: 'Mobile ICU Command',
+    stage: 3,
+    subtitle: '8-Wheel Heavy Hospital Rig',
+    designSummary: 'Cab-over mobile hospital truck',
+    price: 4200,
+    wheelsLabel: '8-Wheel Rig',
+    speedStat: 83,
+    handlingStat: 74,
+    durabilityStat: 100,
+    maxForwardMs: 35.8,
+    accelMult: 1.02,
+    turnMult: 0.88,
+    availableNow: true,
   },
   {
-    id: 'air_helicopter',
-    name: 'Sky Medic Chopper',
+    id: 'ambulance_vip',
+    order: 8,
+    name: 'Royal Apex Flagship',
     stage: 3,
-    subtitle: 'Air Ambulance Helicopter',
-    price: 2200,
-    wheelsLabel: 'Twin Rotor',
-    speedStat: 98,
-    handlingStat: 78,
-    durabilityStat: 58,
-    availableNow: false,
+    subtitle: 'Executive Cardiac Super-Unit',
+    designSummary: 'Widebody flagship with triple beacons',
+    price: 6000,
+    wheelsLabel: 'Apex 4×4',
+    speedStat: 100,
+    handlingStat: 98,
+    durabilityStat: 95,
+    maxForwardMs: 44.0,
+    accelMult: 1.3,
+    turnMult: 1.15,
+    availableNow: true,
   },
 ];
+
+export function getVehicleSpec(id: VehicleId): VehicleCatalogItem {
+  return VEHICLE_CATALOG.find((v) => v.id === id) ?? VEHICLE_CATALOG[0];
+}
 
 export interface LevelDefinition {
   id: string;
@@ -266,6 +385,7 @@ export interface GameSettings {
   muted: boolean;
   steeringSensitivity: number; // 0.6 to 1.5
   showKeyHints: boolean;
+  overtakeMode: TrafficOvertakeMode;
 }
 
 export interface SaveData {
@@ -331,6 +451,7 @@ export interface HudSnapshot {
   engineOn: boolean;
   gear: GearMode;
   sirenOn: boolean;
+  overtakeSignalOn: boolean;
   headlightsOn: boolean;
   indicator: IndicatorState;
   indicatorBlinkLit: boolean;

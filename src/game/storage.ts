@@ -1,4 +1,4 @@
-import { AMBULANCE_COLORS, SaveData, VehicleId } from './types';
+import { AMBULANCE_COLORS, SaveData, VEHICLE_CATALOG, VehicleId } from './types';
 
 const STORAGE_KEY = 'ambulance_driver_save_v1';
 
@@ -19,6 +19,7 @@ export function getDefaultSaveData(): SaveData {
       muted: false,
       steeringSensitivity: 1.0,
       showKeyHints: true,
+      overtakeMode: 'auto_yield',
     },
   };
 }
@@ -32,9 +33,11 @@ export function loadSaveData(): SaveData {
     const validColor = AMBULANCE_COLORS.some((c) => c.id === parsed.selectedColorId)
       ? parsed.selectedColorId!
       : defaults.selectedColorId;
-    const owned: VehicleId[] = Array.isArray(parsed.ownedVehicles)
-      ? Array.from(new Set(['ambulance_4w' as VehicleId, ...parsed.ownedVehicles]))
-      : defaults.ownedVehicles;
+    const validIds = new Set(VEHICLE_CATALOG.map((v) => v.id));
+    const parsedOwned = Array.isArray(parsed.ownedVehicles)
+      ? parsed.ownedVehicles.filter((id): id is VehicleId => validIds.has(id as VehicleId))
+      : [];
+    const owned: VehicleId[] = Array.from(new Set(['ambulance_4w' as VehicleId, ...parsedOwned]));
     const bestTimes =
       parsed.bestTimes && typeof parsed.bestTimes === 'object' ? parsed.bestTimes : {};
     const legacyFromBest = Object.keys(bestTimes).reduce((maxLvl, id) => {
@@ -84,6 +87,8 @@ export function loadSaveData(): SaveData {
           typeof parsed.settings?.showKeyHints === 'boolean'
             ? parsed.settings.showKeyHints
             : defaults.settings.showKeyHints,
+        overtakeMode:
+          parsed.settings?.overtakeMode === 'siren_only' ? 'siren_only' : 'auto_yield',
       },
     };
   } catch {

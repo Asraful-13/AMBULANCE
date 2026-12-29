@@ -4,10 +4,14 @@ import { SoundEngine } from './audio';
 import {
   BARRICADE_COLLIDERS,
   BUILDING_COLLIDERS,
+  FLYOVER_INNER_OFFSET,
+  FLYOVER_OUTER_OFFSET,
   FUEL_STATIONS,
+  INNER_LANE_OFFSET,
   INTERSECTIONS,
-  LANE_OFFSET,
+  OUTER_LANE_OFFSET,
   POLICE_POSTS,
+  PULLOVER_OFFSET,
   RAIL_CROSSINGS,
   RAIL_TRACK_Z,
   ROAD_BLOCKERS,
@@ -30,7 +34,7 @@ import {
   SignalLightRig,
   buildCityWorld,
   clearTrafficPrototypeCache,
-  createAmbulance4W,
+  createAmbulanceByType,
   createTrafficVehicle,
   getSharedTrafficMaterials,
 } from './models';
@@ -48,6 +52,9 @@ import {
   MissionPhase,
   MissionResult,
   ScreenId,
+  TrafficOvertakeMode,
+  VehicleId,
+  getVehicleSpec,
 } from './types';
 
 interface TrafficAgent {
@@ -57,6 +64,7 @@ interface TrafficAgent {
   axis: 'x' | 'z';
   roadCoord: number;
   dir: 1 | -1;
+  subLane: 'left' | 'right';
   laneOffset: number;
   currentLatOffset: number;
   s: number; // position along travel axis
@@ -90,34 +98,39 @@ interface LaneHazard {
 }
 
 const TRAFFIC_COLORS = [
-  '#dc2626',
-  '#2563eb',
-  '#f59e0b',
-  '#10b981',
-  '#e2e8f0',
-  '#475569',
-  '#8b5cf6',
-  '#0ea5e9',
-  '#f97316',
+  '#b91c1c',
+  '#1d4ed8',
+  '#d97706',
+  '#047857',
+  '#cbd5e1',
+  '#334155',
+  '#6d28d9',
+  '#0369a1',
+  '#c2410c',
 ];
 
-const BUS_COLORS = ['#f59e0b', '#0284c7', '#16a34a', '#dc2626'];
-const TRUCK_COLORS = ['#475569', '#1e40af', '#b91c1c', '#0f766e'];
+const BUS_COLORS = ['#d97706', '#0369a1', '#15803d', '#b91c1c'];
+const TRUCK_COLORS = ['#334155', '#1e3a8a', '#991b1b', '#115e59'];
 
 // Module-level scratch vectors to avoid GC pressure inside animation loop
 const _camTargetPos = new THREE.Vector3();
 const _camLookAt = new THREE.Vector3();
 const _curLookAt = new THREE.Vector3();
-const _skyDayCol = new THREE.Color(0x9ec8f2);
-const _skyNightCol = new THREE.Color(0x03060e);
-const _fogDayCol = new THREE.Color(0xc4dff7);
-const _fogNightCol = new THREE.Color(0x050914);
+const _skyDayCol = new THREE.Color(0x1f62b5);
+const _skyDuskCol = new THREE.Color(0xc2410c);
+const _skyNightCol = new THREE.Color(0x02050c);
+const _fogDayCol = new THREE.Color(0x88bef0);
+const _fogDuskCol = new THREE.Color(0xd97745);
+const _fogNightCol = new THREE.Color(0x040812);
 const _domeDayCol = new THREE.Color(0xffffff);
+const _domeDuskCol = new THREE.Color(0xffb38a);
 const _domeNightCol = new THREE.Color(0x050913);
-const _hemiDayCol = new THREE.Color(0xbbe0ff);
-const _hemiNightCol = new THREE.Color(0x1b2944);
-const _sunDayCol = new THREE.Color(0xfff1d6);
-const _sunNightCol = new THREE.Color(0x637fb0);
+const _hemiDayCol = new THREE.Color(0x5fa4f5);
+const _hemiNightCol = new THREE.Color(0x15223b);
+const _sunDayCol = new THREE.Color(0xffebd0);
+const _sunDuskCol = new THREE.Color(0xff9248);
+const _sunNightCol = new THREE.Color(0x5b76a8);
+const _tmpSkyCol = new THREE.Color();
 
 function detectSoftwareGl(): boolean {
   try {
@@ -139,23 +152,36 @@ function createSkyDome(): { mesh: THREE.Mesh; material: THREE.MeshBasicMaterial 
   c.height = 256;
   const ctx = c.getContext('2d')!;
   const grad = ctx.createLinearGradient(0, 0, 0, 256);
-  grad.addColorStop(0.0, '#3e84d6');
-  grad.addColorStop(0.32, '#7db6ef');
-  grad.addColorStop(0.56, '#c4e1fa');
-  grad.addColorStop(0.74, '#e6f3fc');
-  grad.addColorStop(1.0, '#d2e5f5');
+  grad.addColorStop(0.0, '#0a2d6b');
+  grad.addColorStop(0.28, '#1652a8');
+  grad.addColorStop(0.54, '#438ce0');
+  grad.addColorStop(0.74, '#8bc0f2');
+  grad.addColorStop(1.0, '#74aee8');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 512, 256);
 
-  // Soft sunlit cumulus clouds drifting across upper sky hemisphere
+  // Radiant golden-white solar corona on the eastern afternoon sky
+  const sunX = 372;
+  const sunY = 92;
+  const corona = ctx.createRadialGradient(sunX, sunY, 3, sunX, sunY, 74);
+  corona.addColorStop(0.0, 'rgba(255, 252, 232, 0.98)');
+  corona.addColorStop(0.14, 'rgba(254, 240, 178, 0.72)');
+  corona.addColorStop(0.45, 'rgba(253, 214, 138, 0.24)');
+  corona.addColorStop(1.0, 'rgba(253, 214, 138, 0.0)');
+  ctx.fillStyle = corona;
+  ctx.beginPath();
+  ctx.arc(sunX, sunY, 74, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Sculpted crisp cumulus clouds drifting across upper sky hemisphere
   let seed = 4201;
   const rand = () => {
     seed = (seed * 16807) % 2147483647;
     return (seed - 1) / 2147483646;
   };
-  for (let i = 0; i < 34; i++) {
+  for (let i = 0; i < 38; i++) {
     const cx = rand() * 512;
-    const cy = 62 + rand() * 88;
+    const cy = 58 + rand() * 92;
     const puffCount = 4 + Math.floor(rand() * 4);
     for (let p = 0; p < puffCount; p++) {
       const px = cx + (p - puffCount * 0.5) * (9 + rand() * 10);
@@ -163,9 +189,9 @@ function createSkyDome(): { mesh: THREE.Mesh; material: THREE.MeshBasicMaterial 
       const rx = 14 + rand() * 20;
       const ry = 8 + rand() * 10;
       const cg = ctx.createRadialGradient(px, py - 2, 1, px, py, rx);
-      cg.addColorStop(0, 'rgba(255,255,255,0.62)');
-      cg.addColorStop(0.55, 'rgba(244,249,255,0.34)');
-      cg.addColorStop(1, 'rgba(225,240,255,0)');
+      cg.addColorStop(0, 'rgba(255,255,255,0.78)');
+      cg.addColorStop(0.55, 'rgba(235,244,255,0.38)');
+      cg.addColorStop(1, 'rgba(210,230,252,0)');
       ctx.save();
       ctx.translate(px, py);
       ctx.scale(1, ry / rx);
@@ -183,6 +209,37 @@ function createSkyDome(): { mesh: THREE.Mesh; material: THREE.MeshBasicMaterial 
   const material = new THREE.MeshBasicMaterial({ map: tex, color: 0xffffff, side: THREE.BackSide, fog: false });
   const mesh = new THREE.Mesh(new THREE.SphereGeometry(2050, 28, 18), material);
   return { mesh, material };
+}
+
+function createStarField(): { points: THREE.Points; material: THREE.PointsMaterial } {
+  const count = 420;
+  const positions = new Float32Array(count * 3);
+  let seed = 8813;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+  for (let i = 0; i < count; i++) {
+    const theta = rand() * Math.PI * 2;
+    const phi = 0.08 + rand() * (Math.PI * 0.42);
+    const r = 1920;
+    positions[i * 3] = r * Math.cos(phi) * Math.cos(theta);
+    positions[i * 3 + 1] = r * Math.sin(phi);
+    positions[i * 3 + 2] = r * Math.cos(phi) * Math.sin(theta);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  const material = new THREE.PointsMaterial({
+    color: 0xe2e8f0,
+    size: 4.5,
+    sizeAttenuation: true,
+    transparent: true,
+    opacity: 0,
+    fog: false,
+    depthWrite: false,
+  });
+  const points = new THREE.Points(geo, material);
+  return { points, material };
 }
 
 function normalizeAngleDiff(a: number): number {
@@ -290,7 +347,9 @@ export class AmbulanceGameEngine {
   private camera: THREE.PerspectiveCamera;
   private hemiLight: THREE.HemisphereLight;
   private skyDomeMat: THREE.MeshBasicMaterial;
+  private starMat: THREE.PointsMaterial;
   private sunLight: THREE.DirectionalLight;
+  private fillLight: THREE.DirectionalLight;
   private textures: ProceduralTextureSet;
   private world: BuiltCityWorld;
   private ambulance: AmbulanceRig;
@@ -339,9 +398,13 @@ export class AmbulanceGameEngine {
   private shakeIntensity = 0;
 
   // Vehicle systems
+  private activeVehicleId: VehicleId = 'ambulance_4w';
+  private activeColorId: string = AMBULANCE_COLORS[0].id;
   private engineOn = false;
   private gear: GearMode = 'D';
   private sirenOn = false;
+  private overtakeSignalOn = false;
+  private overtakeMode: TrafficOvertakeMode = 'auto_yield';
   private sirenFlashTimer = 0;
   private headlightsManual: boolean | null = null;
   private indicator: IndicatorState = 'off';
@@ -429,7 +492,7 @@ export class AmbulanceGameEngine {
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 0.94;
     this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -437,34 +500,38 @@ export class AmbulanceGameEngine {
     container.innerHTML = '';
     container.appendChild(this.renderer.domElement);
 
-    // Scene & bright daytime coastal atmosphere (scales smoothly into dusk/night)
+    // Scene & crisp vibrant coastal daylight atmosphere (scales smoothly into dusk/night)
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x9ec8f2);
-    this.scene.fog = new THREE.FogExp2(0xc4dff7, 0.0014);
+    this.scene.background = new THREE.Color(0x1f62b5);
+    this.scene.fog = new THREE.FogExp2(0x88bef0, 0.00088);
 
-    // Studio environment reflection (PMREM RoomEnvironment) on every device
+    // Studio environment reflection (PMREM RoomEnvironment) balanced so metallics gleam without graying colors
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environmentIntensity = 0.42;
     pmrem.dispose();
 
     // Camera (far plane covers the full 1.8km highway horizon & bridges)
     const aspect = (container.clientWidth || window.innerWidth) / Math.max(1, container.clientHeight || window.innerHeight);
     this.camera = new THREE.PerspectiveCamera(60, aspect, 0.25, 2400);
 
-    // Sky Dome
+    // Sky Dome + Night Starfield
     const sky = createSkyDome();
     this.skyDomeMat = sky.material;
     this.scene.add(sky.mesh);
+    const stars = createStarField();
+    this.starMat = stars.material;
+    this.scene.add(stars.points);
 
-    // 3-point outdoor lighting rig (warm sun key + cool sky/earth hemisphere)
-    this.hemiLight = new THREE.HemisphereLight(0xbbe0ff, 0x6c6556, 0.95);
+    // 3-point outdoor lighting rig (warm sun key + cool opposing rim/fill + deep sky/earth hemisphere)
+    this.hemiLight = new THREE.HemisphereLight(0x5fa4f5, 0x20241d, 0.56);
     this.hemiLight.position.set(0, 120, 0);
     this.scene.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight(0xfff1d6, 2.0);
+    this.sunLight = new THREE.DirectionalLight(0xffebd0, 2.45);
     this.sunLight.position.set(70, 110, 55);
     this.sunLight.castShadow = !this.isSoftwareGl;
-    this.sunLight.shadow.mapSize.set(1024, 1024);
+    this.sunLight.shadow.mapSize.set(this.isSoftwareGl ? 1024 : 2048, this.isSoftwareGl ? 1024 : 2048);
     const d = 75;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
@@ -476,6 +543,10 @@ export class AmbulanceGameEngine {
     this.sunLight.shadow.normalBias = 0.04;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
+
+    this.fillLight = new THREE.DirectionalLight(0x60a5fa, 0.44);
+    this.fillLight.position.set(-70, 50, -60);
+    this.scene.add(this.fillLight);
 
     // Procedural textures & city world
     this.textures = createProceduralTextures(this.renderer);
@@ -547,9 +618,14 @@ export class AmbulanceGameEngine {
     this.trafficGroup = new THREE.Group();
     this.scene.add(this.trafficGroup);
 
-    // Player 4-wheeler ambulance
+    // Player ambulance
     const defaultColor = AMBULANCE_COLORS[0];
-    this.ambulance = createAmbulance4W(defaultColor.hex, defaultColor.accentHex, this.textures.contactShadow);
+    this.ambulance = createAmbulanceByType(
+      this.activeVehicleId,
+      defaultColor.hex,
+      defaultColor.accentHex,
+      this.textures.contactShadow
+    );
     this.scene.add(this.ambulance.group);
     this.ambulance.group.position.set(this.playerX, 0, this.playerZ);
 
@@ -720,15 +796,62 @@ export class AmbulanceGameEngine {
     this.camInitialized = false;
   }
 
-  public applySettings(volume: number, muted: boolean, sensitivity: number): void {
+  public applySettings(
+    volume: number,
+    muted: boolean,
+    sensitivity: number,
+    overtakeMode?: TrafficOvertakeMode
+  ): void {
     this.sound.setVolume(volume, muted);
     this.steeringSensitivity = sensitivity;
+    if (overtakeMode) {
+      this.overtakeMode = overtakeMode;
+    }
   }
 
   public setAmbulanceColor(colorId: string): void {
+    this.activeColorId = colorId;
     const opt = AMBULANCE_COLORS.find((c) => c.id === colorId) ?? AMBULANCE_COLORS[0];
     this.ambulance.paintMaterials.forEach((m) => m.color.set(opt.hex));
     this.ambulance.stripeMaterials.forEach((m) => m.color.set(opt.accentHex));
+  }
+
+  public setAmbulanceModel(vehicleId: VehicleId, colorId?: string): void {
+    if (colorId) this.activeColorId = colorId;
+    if (vehicleId === this.activeVehicleId) {
+      this.setAmbulanceColor(this.activeColorId);
+      return;
+    }
+    this.activeVehicleId = vehicleId;
+    const oldGroup = this.ambulance.group;
+    this.scene.remove(oldGroup);
+    const disposedGeos = new Set<THREE.BufferGeometry>();
+    const disposedMats = new Set<THREE.Material>();
+    oldGroup.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        const mesh = obj as THREE.Mesh;
+        if (mesh.geometry && !disposedGeos.has(mesh.geometry)) {
+          disposedGeos.add(mesh.geometry);
+          mesh.geometry.dispose();
+        }
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        mats.forEach((m) => {
+          if (m && !disposedMats.has(m)) {
+            disposedMats.add(m);
+            const std = m as THREE.MeshBasicMaterial;
+            if (std.map && std.map !== this.textures.contactShadow) {
+              std.map.dispose();
+            }
+            m.dispose();
+          }
+        });
+      }
+    });
+
+    const opt = AMBULANCE_COLORS.find((c) => c.id === this.activeColorId) ?? AMBULANCE_COLORS[0];
+    this.ambulance = createAmbulanceByType(vehicleId, opt.hex, opt.accentHex, this.textures.contactShadow);
+    this.scene.add(this.ambulance.group);
+    this.syncAmbulanceVisuals(0);
   }
 
   public startMission(level: LevelDefinition): void {
@@ -749,6 +872,7 @@ export class AmbulanceGameEngine {
     this.engineOn = false;
     this.gear = 'D';
     this.sirenOn = false;
+    this.overtakeSignalOn = false;
     this.indicator = 'off';
     this.indicatorLit = false;
     this.sound.silenceLoops();
@@ -920,8 +1044,21 @@ export class AmbulanceGameEngine {
     this.sirenOn = !this.sirenOn;
     this.sound.setSirenOn(this.screen === 'playing' && this.sirenOn);
     if (this.sirenOn) {
-      this.showAlert('Siren ON — traffic yielding', 'good', 2.0);
+      this.showAlert('Siren ON — traffic yielding aside', 'good', 2.0);
     }
+  }
+
+  public toggleOvertakeSignal(): void {
+    this.sound.unlock();
+    this.overtakeSignalOn = !this.overtakeSignalOn;
+    this.showAlert(
+      this.overtakeSignalOn
+        ? 'Overtake Signal ON — buses & cars clearing lane'
+        : 'Overtake Signal OFF',
+      this.overtakeSignalOn ? 'good' : 'warn',
+      2.0
+    );
+    this.pushHudSnapshot();
   }
 
   public toggleHeadlights(): void {
@@ -1024,27 +1161,65 @@ export class AmbulanceGameEngine {
     const lanes = getTrafficLanes();
     let idCounter = 1;
 
+    // Pick left (inner fast lane) or right (outer cruising lane) per vehicle type & slot index
+    const pickSubLane = (
+      kind: TrafficAgent['kind'],
+      slotSeed: number,
+      forceSub?: 'left' | 'right'
+    ): 'left' | 'right' => {
+      if (forceSub) return forceSub;
+      if (kind === 'hydra' || kind === 'farana') return 'right';
+      if (kind === 'bus' || kind === 'truck') return slotSeed % 6 === 0 ? 'left' : 'right';
+      if (kind === 'bike' || kind === 'police') return slotSeed % 3 === 0 ? 'right' : 'left';
+      return slotSeed % 2 === 0 ? 'left' : 'right';
+    };
+
+    const resolveLaneOffset = (
+      sideSign: number,
+      subLane: 'left' | 'right',
+      isFlyover: boolean,
+      seed: number
+    ): number => {
+      if (isFlyover) {
+        return sideSign * (subLane === 'left' ? FLYOVER_INNER_OFFSET : FLYOVER_OUTER_OFFSET);
+      }
+      const jitter = ((seed % 3) - 1) * 0.14; // subtle natural variation inside each lane
+      const baseMag = subLane === 'left' ? INNER_LANE_OFFSET : OUTER_LANE_OFFSET;
+      return sideSign * (baseMag + jitter);
+    };
+
     const addVehicle = (
       kind: 'car' | 'bus' | 'truck' | 'bike' | 'police' | 'taxi' | 'hydra' | 'farana',
       axis: 'x' | 'z',
       roadCoord: number,
       dir: 1 | -1,
-      laneOffset: number,
+      sideSign: number,
       s: number,
-      minSpacing = 10.5,
-      flyoverIndex = -1
+      minSpacing = 11.5,
+      flyoverIndex = -1,
+      forceSub?: 'left' | 'right'
     ): boolean => {
       const isFlyover = flyoverIndex >= 0;
+      const subLane = pickSubLane(kind, idCounter, forceSub);
+      const laneOffset = resolveLaneOffset(sideSign, subLane, isFlyover, idCounter);
       const x = axis === 'x' ? s : roadCoord + laneOffset;
       const z = axis === 'z' ? s : roadCoord + laneOffset;
       const y = isFlyover ? getFlyoverElevation(x, flyoverIndex).y : 0;
       // Avoid spawning right on top of ground player spawn
       if (!isFlyover && Math.hypot(x - this.playerX, z - this.playerZ) < 18) return false;
-      // Avoid spawning two vehicles overlapping at the same elevation
+      // Check spacing within same sub-lane AND prevent side-by-side roadblock walls across left/right sub-lanes
       for (let i = 0; i < this.traffic.length; i++) {
         const other = this.traffic[i];
         if (Math.abs(other.y - y) > 2.8) continue;
-        if (Math.abs(other.x - x) < minSpacing && Math.abs(other.z - z) < minSpacing) return false;
+        if (other.axis === axis && other.roadCoord === roadCoord && other.dir === dir) {
+          const sameSub = other.subLane === subLane;
+          const ds = Math.abs(other.s - s);
+          if (sameSub && ds < minSpacing) return false;
+          // Stagger opposite sub-lanes so there is always a clean diagonal gap to overtake!
+          if (!sameSub && ds < 7.8) return false;
+        } else {
+          if (Math.abs(other.x - x) < minSpacing && Math.abs(other.z - z) < minSpacing) return false;
+        }
       }
 
       const palette = kind === 'bus' ? BUS_COLORS : kind === 'truck' ? TRUCK_COLORS : TRAFFIC_COLORS;
@@ -1069,20 +1244,20 @@ export class AmbulanceGameEngine {
       const baseYaw = axis === 'z' ? (dir === -1 ? 0 : Math.PI) : dir === 1 ? -Math.PI / 2 : Math.PI / 2;
       const dims =
         kind === 'farana'
-          ? { len: 3.9, wid: 1.32, spd: 8.8 }
+          ? { len: 3.9, wid: 1.32, spd: 8.6 }
           : kind === 'hydra'
-          ? { len: 3.25, wid: 1.24, spd: 9.4 }
+          ? { len: 3.25, wid: 1.24, spd: 9.2 }
           : kind === 'bus'
-          ? { len: 4.45, wid: 1.32, spd: 11.6 }
+          ? { len: 4.45, wid: 1.32, spd: 11.2 }
           : kind === 'truck'
-          ? { len: 3.45, wid: 1.24, spd: 12.5 }
+          ? { len: 3.45, wid: 1.24, spd: 12.2 }
           : kind === 'bike'
-          ? { len: 1.15, wid: 0.48, spd: 18.2 }
+          ? { len: 1.15, wid: 0.48, spd: 18.4 }
           : kind === 'police'
-          ? { len: 2.22, wid: 1.04, spd: 17.2 }
+          ? { len: 2.22, wid: 1.04, spd: 17.4 }
           : kind === 'taxi'
-          ? { len: 2.18, wid: 1.02, spd: 16.0 }
-          : { len: 2.18, wid: 1.02, spd: 15.4 };
+          ? { len: 2.18, wid: 1.02, spd: 16.2 }
+          : { len: 2.18, wid: 1.02, spd: 15.6 };
 
       // Ensure ground vehicles never spawn inside a road-work barricade or right on a police officer
       const hazardGuide = isFlyover
@@ -1103,6 +1278,8 @@ export class AmbulanceGameEngine {
       mesh.rotation.x = startPitch;
       this.trafficGroup.add(mesh);
 
+      // Left (inner) lane cruises brisker than Right (outer) lane so cars naturally overtake buses & trucks
+      const laneSpeedFactor = subLane === 'left' ? 1.14 : 0.92;
       const laneKey = isFlyover ? `fly_${roadCoord}_${dir}` : `${axis}_${roadCoord}_${dir}`;
       const agent: TrafficAgent = {
         id: idCounter++,
@@ -1111,6 +1288,7 @@ export class AmbulanceGameEngine {
         axis,
         roadCoord,
         dir,
+        subLane,
         laneOffset,
         currentLatOffset: startLat,
         s,
@@ -1122,8 +1300,8 @@ export class AmbulanceGameEngine {
         isFlyover,
         flyoverIndex,
         baseYaw,
-        baseSpeed: (dims.spd + (idCounter % 4) * 0.85) * this.activeTrafficSpeedMult,
-        speed: dims.spd * 0.68 * this.activeTrafficSpeedMult,
+        baseSpeed: (dims.spd * laneSpeedFactor + (idCounter % 4) * 0.8) * this.activeTrafficSpeedMult,
+        speed: dims.spd * laneSpeedFactor * 0.68 * this.activeTrafficSpeedMult,
         halfLen: dims.len,
         halfWid: dims.wid,
         hitCooldown: 0,
@@ -1144,28 +1322,29 @@ export class AmbulanceGameEngine {
       return true;
     };
 
-    // 1. Place EXACTLY 5 Hydra cranes + 5 Farana cranes cruising prominently across the main roads!
-    const hydraSpots: Array<{ axis: 'x' | 'z'; road: number; dir: 1 | -1; lat: number; s: number }> = [
-      { axis: 'z', road: 140, dir: -1, lat: LANE_OFFSET, s: 330 }, // visible right ahead on spawn highway!
-      { axis: 'z', road: 140, dir: 1, lat: -LANE_OFFSET, s: -95 },
-      { axis: 'z', road: -140, dir: -1, lat: LANE_OFFSET, s: 210 },
-      { axis: 'x', road: 0, dir: 1, lat: LANE_OFFSET, s: -55 },
-      { axis: 'x', road: 260, dir: -1, lat: -LANE_OFFSET, s: 42 },
+    // 1. Place 5 Hydra cranes + 5 Farana cranes along the right/outer side so left lane stays passable!
+    const hydraSpots: Array<{ axis: 'x' | 'z'; road: number; dir: 1 | -1; side: number; s: number }> = [
+      { axis: 'z', road: 140, dir: -1, side: 1, s: 332 },
+      { axis: 'z', road: 140, dir: 1, side: -1, s: -95 },
+      { axis: 'z', road: -140, dir: -1, side: 1, s: 210 },
+      { axis: 'x', road: 0, dir: 1, side: 1, s: -55 },
+      { axis: 'x', road: 260, dir: -1, side: -1, s: 42 },
     ];
-    hydraSpots.forEach((p) => addVehicle('hydra', p.axis, p.road, p.dir, p.lat, p.s, 11.0));
+    hydraSpots.forEach((p) => addVehicle('hydra', p.axis, p.road, p.dir, p.side, p.s, 12.0, -1, 'right'));
 
-    const faranaSpots: Array<{ axis: 'x' | 'z'; road: number; dir: 1 | -1; lat: number; s: number }> = [
-      { axis: 'z', road: 140, dir: -1, lat: LANE_OFFSET, s: 280 }, // visible near spawn highway!
-      { axis: 'z', road: 140, dir: 1, lat: -LANE_OFFSET, s: 185 },
-      { axis: 'z', road: -140, dir: 1, lat: -LANE_OFFSET, s: -180 },
-      { axis: 'x', road: 0, dir: -1, lat: -LANE_OFFSET, s: 58 },
-      { axis: 'x', road: -260, dir: 1, lat: LANE_OFFSET, s: -38 },
+    const faranaSpots: Array<{ axis: 'x' | 'z'; road: number; dir: 1 | -1; side: number; s: number }> = [
+      { axis: 'z', road: 140, dir: -1, side: 1, s: 278 },
+      { axis: 'z', road: 140, dir: 1, side: -1, s: 185 },
+      { axis: 'z', road: -140, dir: 1, side: -1, s: -180 },
+      { axis: 'x', road: 0, dir: -1, side: -1, s: 58 },
+      { axis: 'x', road: -260, dir: 1, side: 1, s: -38 },
     ];
-    faranaSpots.forEach((p) => addVehicle('farana', p.axis, p.road, p.dir, p.lat, p.s, 12.0));
+    faranaSpots.forEach((p) => addVehicle('farana', p.axis, p.road, p.dir, p.side, p.s, 12.5, -1, 'right'));
 
-    // Extra-dense flowing city traffic across the expanded 1.8km highway & 5 E-W expressways
-    const perLaneCount = density === 'heavy' ? 14 : 11;
+    // Flowing multi-lane city traffic staggered cleanly across Left & Right lanes
+    const perLaneCount = density === 'heavy' ? 16 : 12;
     lanes.forEach((lane, lIdx) => {
+      const sideSign = Math.sign(lane.laneCenterOffset);
       const extent = lane.axis === 'z' ? ROAD_EXTENT_Z - 48 : ROAD_EXTENT_X - 36;
       const span = extent * 2;
       for (let k = 0; k < perLaneCount; k++) {
@@ -1174,65 +1353,78 @@ export class AmbulanceGameEngine {
         const r = (lIdx * 3 + k) % 12;
         const kind: TrafficAgent['kind'] =
           r === 0 ? 'police' : r === 1 || r === 6 ? 'bus' : r === 2 || r === 7 ? 'truck' : r === 3 || r === 8 ? 'bike' : 'car';
-        addVehicle(kind, lane.axis, lane.roadCoord, lane.dir, lane.laneCenterOffset, s);
+        const forceSub: 'left' | 'right' =
+          kind === 'bus' || kind === 'truck' ? 'right' : k % 2 === 0 ? 'left' : 'right';
+        addVehicle(kind, lane.axis, lane.roadCoord, lane.dir, sideSign, s, 12.0, -1, forceSub);
       }
     });
 
-    // Heavy bumper-to-bumper traffic jam queues along key highways & cross boulevards
+    // Staggered busy avenue streams (some on Left lane, some on Right lane — never single-file middle!)
     const jamSpots = [
-      { axis: 'x' as const, road: 0, dir: -1 as const, lat: -LANE_OFFSET, ss: [-112, -92, -70, -48, -26, -4, 18, 40, 62, 84, 108] },
-      { axis: 'x' as const, road: 0, dir: 1 as const, lat: LANE_OFFSET, ss: [-106, -84, -62, -40, -18, 6, 28, 50, 72, 94, 114] },
-      { axis: 'z' as const, road: 140, dir: -1 as const, lat: LANE_OFFSET, ss: [660, 620, 560, 520, 470, 340, 314, 288, 260, 232, 204, 174, 144, 114, 82, 50, -52, -78, -104, -196, -226, -320, -395, -455] },
-      { axis: 'z' as const, road: 140, dir: 1 as const, lat: -LANE_OFFSET, ss: [-650, -580, -510, -405, -355, -205, -176, -120, -40, -12, 18, 44, 70, 98, 155, 185, 296, 326, 445, 476, 540] },
-      { axis: 'z' as const, road: -140, dir: 1 as const, lat: -LANE_OFFSET, ss: [-640, -550, -450, -310, -195, -164, -102, -72, -32, 54, 84, 116, 175, 205, 310, 348, 382, 460] },
-      { axis: 'z' as const, road: -140, dir: -1 as const, lat: LANE_OFFSET, ss: [620, 550, 440, 340, 202, 172, 110, 78, 48, 18, -98, -128, -220, -320, -430] },
-      { axis: 'x' as const, road: 260, dir: 1 as const, lat: LANE_OFFSET, ss: [-104, -78, -52, -26, 2, 28, 54, 82, 108] },
-      { axis: 'x' as const, road: -260, dir: -1 as const, lat: -LANE_OFFSET, ss: [-108, -82, -56, -28, 0, 26, 52, 78, 106] },
-      { axis: 'x' as const, road: 490, dir: -1 as const, lat: -LANE_OFFSET, ss: [-100, -72, -44, -16, 12, 40, 68, 96] },
-      { axis: 'x' as const, road: -625, dir: 1 as const, lat: LANE_OFFSET, ss: [-98, -70, -42, -14, 14, 42, 70, 98] },
+      { axis: 'x' as const, road: 0, dir: -1 as const, side: -1, ss: [-112, -92, -70, -48, -26, -4, 18, 40, 62, 84, 108] },
+      { axis: 'x' as const, road: 0, dir: 1 as const, side: 1, ss: [-106, -84, -62, -40, -18, 6, 28, 50, 72, 94, 114] },
+      { axis: 'z' as const, road: 140, dir: -1 as const, side: 1, ss: [660, 620, 560, 520, 470, 340, 314, 288, 260, 232, 204, 174, 144, 114, 82, 50, -52, -78, -104, -196, -226, -320, -395, -455] },
+      { axis: 'z' as const, road: 140, dir: 1 as const, side: -1, ss: [-650, -580, -510, -405, -355, -205, -176, -120, -40, -12, 18, 44, 70, 98, 155, 185, 296, 326, 445, 476, 540] },
+      { axis: 'z' as const, road: -140, dir: 1 as const, side: -1, ss: [-640, -550, -450, -310, -195, -164, -102, -72, -32, 54, 84, 116, 175, 205, 310, 348, 382, 460] },
+      { axis: 'z' as const, road: -140, dir: -1 as const, side: 1, ss: [620, 550, 440, 340, 202, 172, 110, 78, 48, 18, -98, -128, -220, -320, -430] },
+      { axis: 'x' as const, road: 260, dir: 1 as const, side: 1, ss: [-104, -78, -52, -26, 2, 28, 54, 82, 108] },
+      { axis: 'x' as const, road: -260, dir: -1 as const, side: -1, ss: [-108, -82, -56, -28, 0, 26, 52, 78, 106] },
+      { axis: 'x' as const, road: 490, dir: -1 as const, side: -1, ss: [-100, -72, -44, -16, 12, 40, 68, 96] },
+      { axis: 'x' as const, road: -625, dir: 1 as const, side: 1, ss: [-98, -70, -42, -14, 14, 42, 70, 98] },
     ];
     jamSpots.forEach((j, jIdx) => {
       j.ss.forEach((s, i) => {
         const m = (i + jIdx) % 7;
         const kind: TrafficAgent['kind'] =
           m === 0 ? 'police' : m === 1 ? 'bus' : m === 2 ? 'truck' : m === 4 ? 'bike' : 'car';
-        addVehicle(kind, j.axis, j.road, j.dir, j.lat, s);
+        const forceSub: 'left' | 'right' =
+          kind === 'bus' || kind === 'truck' ? 'right' : i % 2 === 0 ? 'left' : 'right';
+        addVehicle(kind, j.axis, j.road, j.dir, j.side, s, 11.5, -1, forceSub);
       });
     });
 
-    // 2. Massive extra +500 vehicles distributed evenly across all 14 highway & expressway lanes!
+    // 2. Massive extra +500 vehicles distributed evenly across Left & Right lanes!
     let extraAdded = 0;
     const targetExtra = 500;
     for (let pass = 0; pass < 3 && extraAdded < targetExtra; pass++) {
-      const stepSpacing = pass === 0 ? 18 : pass === 1 ? 11 : 7.8;
-      const minDist = pass === 0 ? 9.5 : 7.2;
+      const stepSpacing = pass === 0 ? 20 : pass === 1 ? 13 : 9.5;
+      const minDist = pass === 0 ? 11.0 : 8.8;
       for (let lIdx = 0; lIdx < lanes.length && extraAdded < targetExtra; lIdx++) {
         const lane = lanes[lIdx];
+        const sideSign = Math.sign(lane.laneCenterOffset);
         const extent = lane.axis === 'z' ? ROAD_EXTENT_Z - 30 : ROAD_EXTENT_X - 24;
-        for (let s = -extent + pass * 5; s <= extent && extraAdded < targetExtra; s += stepSpacing) {
+        for (let s = -extent + pass * 6; s <= extent && extraAdded < targetExtra; s += stepSpacing) {
           // Keep intersections lightly passable so cross-traffic flows cleanly
           const crossLines = lane.axis === 'z' ? ROAD_Z_LINES : ROAD_X_LINES;
           if (crossLines.some((c) => Math.abs(s - c) < 10.5)) continue;
           const r = (lIdx * 5 + Math.abs(Math.round(s)) + pass) % 14;
           const kind: TrafficAgent['kind'] =
             r === 0 ? 'police' : r === 1 || r === 8 ? 'bus' : r === 2 || r === 9 ? 'truck' : r === 4 || r === 10 ? 'taxi' : r === 3 || r === 6 || r === 11 ? 'bike' : 'car';
-          if (addVehicle(kind, lane.axis, lane.roadCoord, lane.dir, lane.laneCenterOffset, s, minDist)) {
+          const forceSub: 'left' | 'right' =
+            kind === 'bus' || kind === 'truck'
+              ? 'right'
+              : (Math.round(s / stepSpacing) + pass + lIdx) % 2 === 0
+              ? 'left'
+              : 'right';
+          if (addVehicle(kind, lane.axis, lane.roadCoord, lane.dir, sideSign, s, minDist, -1, forceSub)) {
             extraAdded++;
           }
         }
       }
     }
 
-    // 3. Buses, Lorries/Trucks & Yellow Taxis cruising across ALL 4 elevated Express Flyovers!
+    // 3. Buses, Lorries/Trucks (Right lane) & Yellow Taxis (Left lane) cruising across ALL 4 elevated Flyovers!
     const flyoverLanes = getFlyoverLanes();
-    const flyPattern: Array<'bus' | 'truck' | 'taxi'> = ['bus', 'truck', 'taxi', 'bus', 'taxi', 'truck'];
+    const flyPattern: Array<'bus' | 'truck' | 'taxi'> = ['bus', 'taxi', 'truck', 'taxi', 'bus', 'taxi'];
     const perFlyLane = density === 'heavy' ? 10 : 8;
     const flySpan = 520; // -260 .. +260 across bridge & ramps
     flyoverLanes.forEach((fl, fIdx) => {
+      const sideSign = Math.sign(fl.laneCenterOffset);
       for (let k = 0; k < perFlyLane; k++) {
         const s = -256 + ((k * (flySpan / perFlyLane) + fIdx * 23) % flySpan);
         const kind = flyPattern[(k + fIdx) % flyPattern.length];
-        addVehicle(kind, 'x', fl.roadCoord, fl.dir, fl.laneCenterOffset, s, 14.0, fl.flyoverIndex);
+        const forceSub: 'left' | 'right' = kind === 'taxi' ? 'left' : 'right';
+        addVehicle(kind, 'x', fl.roadCoord, fl.dir, sideSign, s, 14.0, fl.flyoverIndex, forceSub);
       }
     });
   }
@@ -1361,23 +1553,30 @@ export class AmbulanceGameEngine {
 
     this.nightFactor = THREE.MathUtils.damp(this.nightFactor, targetNight, 1.8, dt);
     const nf = this.nightFactor;
+    const dusk = Math.pow(Math.sin(nf * Math.PI), 1.35) * 0.62;
 
-    // Atmosphere & lights: rich dark night so soft streetlight pools & headlights stand out warmly
-    (this.scene.background as THREE.Color).lerpColors(_skyDayCol, _skyNightCol, nf);
+    // Atmosphere & lights: vibrant blue day -> golden sunset -> rich starlit night
+    _tmpSkyCol.lerpColors(_skyDayCol, _skyNightCol, nf).lerp(_skyDuskCol, dusk);
+    (this.scene.background as THREE.Color).copy(_tmpSkyCol);
+
     const fog = this.scene.fog as THREE.FogExp2;
-    fog.color.lerpColors(_fogDayCol, _fogNightCol, nf);
-    fog.density = THREE.MathUtils.lerp(0.0014, 0.0023, nf);
-    this.skyDomeMat.color.lerpColors(_domeDayCol, _domeNightCol, nf);
+    _tmpSkyCol.lerpColors(_fogDayCol, _fogNightCol, nf).lerp(_fogDuskCol, dusk * 0.85);
+    fog.color.copy(_tmpSkyCol);
+    fog.density = THREE.MathUtils.lerp(0.00086, 0.00205, nf);
 
-    // Lower PMREM room bounce at night so darkness actually looks dark!
-    this.scene.environmentIntensity = THREE.MathUtils.lerp(1.0, 0.14, nf);
+    this.skyDomeMat.color.lerpColors(_domeDayCol, _domeNightCol, nf).lerp(_domeDuskCol, dusk * 0.72);
+    this.starMat.opacity = Math.max(0, (nf - 0.55) / 0.45) * 0.88;
+
+    // Balanced PMREM bounce so day surfaces stay rich and night stays genuinely dark
+    this.scene.environmentIntensity = THREE.MathUtils.lerp(0.45, 0.14, nf);
 
     this.hemiLight.color.lerpColors(_hemiDayCol, _hemiNightCol, nf);
-    this.hemiLight.intensity = THREE.MathUtils.lerp(0.95, 0.16, nf);
+    this.hemiLight.intensity = THREE.MathUtils.lerp(0.56, 0.16, nf);
 
-    this.sunLight.color.lerpColors(_sunDayCol, _sunNightCol, nf);
-    this.sunLight.intensity = THREE.MathUtils.lerp(2.0, 0.13, nf);
-    this.renderer.toneMappingExposure = THREE.MathUtils.lerp(1.08, 1.12, nf);
+    this.sunLight.color.lerpColors(_sunDayCol, _sunNightCol, nf).lerp(_sunDuskCol, dusk);
+    this.sunLight.intensity = THREE.MathUtils.lerp(2.45, 0.15, nf);
+    this.fillLight.intensity = THREE.MathUtils.lerp(0.44, 0.12, nf);
+    this.renderer.toneMappingExposure = THREE.MathUtils.lerp(0.95, 1.08, nf);
 
     // Streetlights: bright LED bulb, soft bulb halo (no triangle!), and warm glowing asphalt pool
     const nr = this.world.nightRig;
@@ -1566,17 +1765,15 @@ export class AmbulanceGameEngine {
     const targetWheelAngle = -steerInput * 0.52; // +angle turns left (+yaw)
     this.steerAngle = THREE.MathUtils.damp(this.steerAngle, targetWheelAngle, 9.5, dt);
 
-    // Responsive, fast Acceleration with smooth Coasting & Braking
-    const maxForwardMs = 35.0; // ~126 km/h
+    // Responsive, fast Acceleration scaled by the active ambulance's performance class
+    const spec = getVehicleSpec(this.activeVehicleId);
+    const maxForwardMs = spec.maxForwardMs;
     const maxReverseMs = 11.5; // ~41 km/h
     const safeShiftMs = 1.6; // ~6 km/h threshold before reverse/drive auto-engages
     const absSpeed = Math.abs(this.speedMs);
     const speedRatio = Math.min(1, absSpeed / maxForwardMs);
-    // Punchy launch & stronger mid/top pull while staying smooth
-    const accelRate = THREE.MathUtils.lerp(6.8, 3.35, speedRatio);
-    // Progressive smooth braking (firmer at highway speed, soft cushion near 0)
+    const accelRate = THREE.MathUtils.lerp(6.8, 3.35, speedRatio) * spec.accelMult;
     const brakeRate = THREE.MathUtils.lerp(4.4, 9.6, Math.min(1, absSpeed / 14.0));
-    // Slow natural rolling/engine coasting deceleration when gas is released
     const dragRate = 1.45;
 
     // Resolve directional pedal intent so REV/GAS brake down first before shifting gears
@@ -1690,9 +1887,15 @@ export class AmbulanceGameEngine {
       this.speedMs = Math.max(-maxReverseMs, Math.min(maxForwardMs * 0.3, this.speedMs));
     }
 
-    // Bicycle-model turning (responsive even at low speeds for city parking)
+    // Bicycle-model turning scaled by the active ambulance's handling spec
     const speedFactor = Math.min(1, Math.abs(this.speedMs) / 4.2);
-    const turnRate = (this.speedMs >= 0 ? 1 : -1) * Math.sin(this.steerAngle) * 2.55 * speedFactor * (1 - Math.min(0.32, Math.abs(this.speedMs) / 60));
+    const turnRate =
+      (this.speedMs >= 0 ? 1 : -1) *
+      Math.sin(this.steerAngle) *
+      2.55 *
+      spec.turnMult *
+      speedFactor *
+      (1 - Math.min(0.32, Math.abs(this.speedMs) / 60));
     this.playerYaw += turnRate * dt;
 
     // Move along local -Z forward vector
@@ -1877,8 +2080,19 @@ export class AmbulanceGameEngine {
     const cullDistSq = 235 * 235;
     const showHeadPools = this.nightFactor > 0.05;
     const tMats = getSharedTrafficMaterials();
+    const sirenOrHorn =
+      this.sirenOn ||
+      this.overtakeSignalOn ||
+      this.controls.hornNormal ||
+      this.controls.hornAir;
+    const yieldActive =
+      this.screen === 'playing' && (this.overtakeMode === 'auto_yield' || sirenOrHorn);
+    const yieldLookBack = sirenOrHorn ? 78 : 50;
+    const ambFwdX = -Math.sin(this.playerYaw);
+    const ambFwdZ = -Math.cos(this.playerYaw);
 
-    // Sort each lane bucket along travel direction ONCE per tick for fast O(N) leader lookup
+    // Sort each carriageway bucket along travel direction ONCE per tick,
+    // then resolve each vehicle's actual laterally-overlapping leader so Left-lane cars overtake Right-lane buses!
     this.laneBuckets.forEach((bucket) => {
       if (bucket.length > 1) {
         bucket.sort((a, b) => a.s * a.dir - b.s * b.dir);
@@ -1888,8 +2102,16 @@ export class AmbulanceGameEngine {
     this.laneBuckets.forEach((bucket) => {
       const len = bucket.length;
       if (len < 2) return;
+      const maxCheck = Math.min(len - 1, 8);
       for (let idx = 0; idx < len; idx++) {
-        leaderMap.set(bucket[idx], bucket[(idx + 1) % len]);
+        const me = bucket[idx];
+        for (let step = 1; step <= maxCheck; step++) {
+          const cand = bucket[(idx + step) % len];
+          if (Math.abs(cand.currentLatOffset - me.currentLatOffset) < me.halfWid + cand.halfWid + 0.42) {
+            leaderMap.set(me, cand);
+            break;
+          }
+        }
       }
     });
 
@@ -1900,6 +2122,7 @@ export class AmbulanceGameEngine {
       let targetSpeed = v.baseSpeed;
       let targetLatOffset = v.laneOffset;
       let shouldBrake = false;
+      let isYieldingAside = false;
       if (v.hitCooldown > 0.3) {
         targetSpeed = 0;
         shouldBrake = true;
@@ -1926,6 +2149,46 @@ export class AmbulanceGameEngine {
       if (hazard.steeringAround && hazard.capSpeed < targetSpeed) {
         targetSpeed = hazard.capSpeed;
         if (v.speed > hazard.capSpeed + 1.2) shouldBrake = true;
+      }
+
+      // 0b. Overtake Yielding: pull aside to open a clear passing corridor when ambulance approaches from behind
+      if (!v.isFlyover && yieldActive && !hazard.steeringAround) {
+        const sameCorridor =
+          v.axis === 'z'
+            ? Math.abs(this.playerX - v.roadCoord) < ROAD_HALF + 1.5
+            : Math.abs(this.playerZ - v.roadCoord) < ROAD_HALF + 1.5;
+        if (sameCorridor) {
+          const ambDx = this.playerX - v.x;
+          const ambDz = this.playerZ - v.z;
+          const ambAlong = ambDx * vFwdX + ambDz * vFwdZ;
+          const playerFwdDot = ambFwdX * vFwdX + ambFwdZ * vFwdZ;
+          if (
+            playerFwdDot > 0.35 &&
+            ambAlong < -1.5 &&
+            ambAlong > -yieldLookBack &&
+            (Math.abs(this.speedMs) > 1.5 || sirenOrHorn)
+          ) {
+            const sideSign = v.laneOffset >= 0 ? 1 : -1;
+            const ambCarriageLat =
+              (v.axis === 'z' ? this.playerX - v.roadCoord : this.playerZ - v.roadCoord) * sideSign;
+            const curbYieldMag = Math.min(PULLOVER_OFFSET, ROAD_HALF - v.halfWid - 0.52);
+            const medianYieldMag = Math.max(0.54 + v.halfWid, 1.65);
+
+            // If ambulance is on left/inner side or center, pull toward outer right curb;
+            // if ambulance is rushing on the outer right lane, nudge inner-lane vehicle toward median edge.
+            if (ambCarriageLat < 4.1) {
+              targetLatOffset = sideSign * Math.max(Math.abs(targetLatOffset), curbYieldMag);
+            } else if (Math.abs(v.currentLatOffset) < 3.6) {
+              targetLatOffset = sideSign * Math.min(Math.abs(targetLatOffset), medianYieldMag);
+            }
+            if (hazard.hardMaxMag < Math.abs(targetLatOffset)) {
+              targetLatOffset = sideSign * hazard.hardMaxMag;
+            }
+            const yieldCap = v.baseSpeed * (sirenOrHorn ? 0.64 : 0.78);
+            if (yieldCap < targetSpeed) targetSpeed = yieldCap;
+            isYieldingAside = true;
+          }
+        }
       }
 
       // 1. Ground vehicles stop at RED / YELLOW signals & railway gates (elevated flyover traffic passes uninterrupted!)
@@ -1979,7 +2242,7 @@ export class AmbulanceGameEngine {
         }
       }
 
-      // 2. Solid bumper-to-bumper spacing (~0.9m gap) + physical push-back against leader vehicle
+      // 2. Solid bumper-to-bumper spacing (~0.9m gap) + physical push-back against laterally overlapping leader
       const wrapLim = v.isFlyover ? 272 : (v.axis === 'z' ? ROAD_EXTENT_Z : ROAD_EXTENT_X) - 6;
       const wrapSpan = wrapLim * 2;
       const o = leaderMap.get(v);
@@ -2025,14 +2288,14 @@ export class AmbulanceGameEngine {
         }
       }
 
-      // 3. Ground vehicles stop if player ambulance physically occupies their lane ahead
+      // 3. Ground vehicles stop ONLY if player ambulance physically occupies their sub-lane directly ahead
       if (!v.isFlyover) {
         const ambDx = this.playerX - v.x;
         const ambDz = this.playerZ - v.z;
         const ambAlong = ambDx * vFwdX + ambDz * vFwdZ;
         const ambLat = Math.abs(ambDx * vRightX + ambDz * vRightZ);
         const minAmbGap = v.halfLen + ambHalfLen + 1.1;
-        if (ambAlong > -1.0 && ambAlong < minAmbGap + 22 && ambLat < v.halfWid + 2.35) {
+        if (ambAlong > -1.0 && ambAlong < minAmbGap + 22 && ambLat < v.halfWid + 1.25) {
           if (ambAlong <= minAmbGap) {
             targetSpeed = 0;
             shouldBrake = true;
@@ -2057,7 +2320,7 @@ export class AmbulanceGameEngine {
       }
 
       const prevLat = v.currentLatOffset;
-      const latDamp = hazard.steeringAround ? 8.5 : 3.6;
+      const latDamp = hazard.steeringAround ? 8.5 : isYieldingAside ? 6.2 : 3.6;
       v.currentLatOffset = THREE.MathUtils.damp(v.currentLatOffset, targetLatOffset, latDamp, dt);
       // Hard physical keep-out clamp: mathematically impossible to clip any barricade, cone, or officer!
       if (hazard.hardMaxMag < Infinity) {
@@ -2699,6 +2962,7 @@ export class AmbulanceGameEngine {
       engineOn: this.engineOn,
       gear: this.gear,
       sirenOn: this.sirenOn,
+      overtakeSignalOn: this.overtakeSignalOn,
       headlightsOn: this.headlightsManual !== null ? this.headlightsManual : this.nightFactor > 0.25,
       indicator: this.indicator,
       indicatorBlinkLit: this.indicatorLit,

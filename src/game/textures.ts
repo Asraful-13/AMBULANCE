@@ -23,6 +23,8 @@ export interface ProceduralTextureSet {
   barrierYellowBlack: THREE.CanvasTexture;
   curbStone: THREE.CanvasTexture;
   busDestSign: THREE.CanvasTexture;
+  roadBump: THREE.CanvasTexture;
+  facadeBump: THREE.CanvasTexture;
   signs: Record<
     'speed_40' | 'speed_60' | 'speed_80' | 'road_block' | 'school_zone' | 'uturn' | 'flyover' | 'rail_cross',
     THREE.CanvasTexture
@@ -48,23 +50,67 @@ function finalizeColorTex(
   return tex;
 }
 
+function makeRoadBumpTexture(anisotropy: number): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#808080';
+  ctx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 6500; i++) {
+    const v = 90 + Math.floor(Math.random() * 88);
+    ctx.fillStyle = `rgb(${v},${v},${v})`;
+    ctx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.anisotropy = anisotropy;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 20);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function makeFacadeBumpTexture(anisotropy: number): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 512;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#b0b0b0';
+  ctx.fillRect(0, 0, 256, 512);
+  const cols = 4;
+  const rows = 10;
+  const cw = 256 / cols;
+  const ch = 512 / rows;
+  for (let r = 0; r < rows; r++) {
+    for (let col = 0; col < cols; col++) {
+      ctx.fillStyle = '#383838';
+      ctx.fillRect(col * cw + cw * 0.16, r * ch + ch * 0.2, cw * 0.68, ch * 0.6);
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.anisotropy = anisotropy;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 function makeAsphaltTexture(anisotropy: number): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 512;
   c.height = 512;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#333840';
+  ctx.fillStyle = '#171b22';
   ctx.fillRect(0, 0, 512, 512);
-  // Subtle aggregate grain
+  // Crisp aggregate tarmac grain
   for (let i = 0; i < 9000; i++) {
     const x = Math.random() * 512;
     const y = Math.random() * 512;
-    const v = 38 + Math.floor(Math.random() * 34);
-    ctx.fillStyle = `rgb(${v},${v + 2},${v + 5})`;
+    const v = 22 + Math.floor(Math.random() * 24);
+    ctx.fillStyle = `rgb(${v},${v + 3},${v + 7})`;
     ctx.fillRect(x, y, 2, 2);
   }
-  // Subtle tire wear tracks
-  ctx.fillStyle = 'rgba(20,24,30,0.22)';
+  // Darkened tire wear tracks
+  ctx.fillStyle = 'rgba(8,10,14,0.38)';
   ctx.fillRect(90, 0, 62, 512);
   ctx.fillRect(360, 0, 62, 512);
   const tex = finalizeColorTex(c, anisotropy, 1, 1);
@@ -78,15 +124,15 @@ function makeConcreteRoadTexture(anisotropy: number): THREE.CanvasTexture {
   c.width = 512;
   c.height = 512;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#5c5a54'; // warm weathered highway concrete
+  ctx.fillStyle = '#383a40'; // deep weathered highway concrete
   ctx.fillRect(0, 0, 512, 512);
   for (let i = 0; i < 6500; i++) {
-    const v = 78 + Math.floor(Math.random() * 34);
-    ctx.fillStyle = `rgb(${v + 2},${v},${v - 6})`;
+    const v = 46 + Math.floor(Math.random() * 28);
+    ctx.fillStyle = `rgb(${v + 2},${v + 1},${v - 3})`;
     ctx.fillRect(Math.random() * 512, Math.random() * 512, 2, 2);
   }
   // Expansion slab joints
-  ctx.strokeStyle = 'rgba(28,28,24,0.55)';
+  ctx.strokeStyle = 'rgba(14,15,18,0.68)';
   ctx.lineWidth = 4;
   for (let y = 0; y < 512; y += 128) {
     ctx.beginPath();
@@ -94,7 +140,7 @@ function makeConcreteRoadTexture(anisotropy: number): THREE.CanvasTexture {
     ctx.lineTo(512, y);
     ctx.stroke();
   }
-  ctx.strokeStyle = 'rgba(38,36,32,0.35)';
+  ctx.strokeStyle = 'rgba(20,21,24,0.48)';
   ctx.lineWidth = 3;
   ctx.beginPath();
   ctx.moveTo(256, 0);
@@ -111,16 +157,16 @@ function makeBoulevardRoadTexture(anisotropy: number): THREE.CanvasTexture {
   c.width = 512;
   c.height = 512;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#2c3440'; // deep slate city boulevard
+  ctx.fillStyle = '#151c27'; // rich dark slate city boulevard
   ctx.fillRect(0, 0, 512, 512);
   for (let i = 0; i < 7000; i++) {
-    const v = 36 + Math.floor(Math.random() * 28);
-    ctx.fillStyle = `rgb(${v},${v + 6},${v + 12})`;
+    const v = 18 + Math.floor(Math.random() * 22);
+    ctx.fillStyle = `rgb(${v},${v + 5},${v + 11})`;
     ctx.fillRect(Math.random() * 512, Math.random() * 512, 2, 2);
   }
-  // Subtle red/white bus-lane curb shoulders along left & right edges
+  // Deep crimson & crisp white bus-lane curb shoulders
   for (let y = 0; y < 512; y += 64) {
-    ctx.fillStyle = (y / 64) % 2 === 0 ? '#b91c1c' : '#e2e8f0';
+    ctx.fillStyle = (y / 64) % 2 === 0 ? '#991b1b' : '#cbd5e1';
     ctx.fillRect(0, y, 14, 64);
     ctx.fillRect(498, y, 14, 64);
   }
@@ -135,15 +181,15 @@ function makeRingTarmacTexture(anisotropy: number): THREE.CanvasTexture {
   c.width = 512;
   c.height = 512;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#26303d'; // bluish-charcoal outer ring tarmac
+  ctx.fillStyle = '#121923'; // deep navy-charcoal outer ring tarmac
   ctx.fillRect(0, 0, 512, 512);
   for (let i = 0; i < 6500; i++) {
-    const v = 30 + Math.floor(Math.random() * 26);
-    ctx.fillStyle = `rgb(${v - 2},${v + 6},${v + 16})`;
+    const v = 16 + Math.floor(Math.random() * 20);
+    ctx.fillStyle = `rgb(${v - 2},${v + 5},${v + 14})`;
     ctx.fillRect(Math.random() * 512, Math.random() * 512, 2, 2);
   }
-  // Crisp cyan-white shoulder reflectors
-  ctx.fillStyle = 'rgba(56,189,248,0.55)';
+  // Vivid deep cyan shoulder reflectors
+  ctx.fillStyle = 'rgba(14,165,233,0.72)';
   for (let y = 24; y < 512; y += 96) {
     ctx.fillRect(16, y, 10, 26);
     ctx.fillRect(486, y, 10, 26);
@@ -186,9 +232,9 @@ function makeSidewalkTexture(anisotropy: number): THREE.CanvasTexture {
   c.width = 256;
   c.height = 256;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#bfc5cc';
+  ctx.fillStyle = '#5c6573';
   ctx.fillRect(0, 0, 256, 256);
-  ctx.strokeStyle = '#9aa1aa';
+  ctx.strokeStyle = '#333b48';
   ctx.lineWidth = 3;
   for (let y = 0; y < 256; y += 64) {
     ctx.beginPath();
@@ -203,8 +249,8 @@ function makeSidewalkTexture(anisotropy: number): THREE.CanvasTexture {
     ctx.stroke();
   }
   for (let i = 0; i < 1200; i++) {
-    const v = 168 + Math.floor(Math.random() * 36);
-    ctx.fillStyle = `rgba(${v},${v},${v},0.45)`;
+    const v = 72 + Math.floor(Math.random() * 32);
+    ctx.fillStyle = `rgba(${v},${v + 4},${v + 10},0.48)`;
     ctx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
   }
   return finalizeColorTex(c, anisotropy, 8, 8);
@@ -215,31 +261,31 @@ function makeGrassTexture(anisotropy: number): THREE.CanvasTexture {
   c.width = 256;
   c.height = 256;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#5c8f3e';
+  ctx.fillStyle = '#214b1c';
   ctx.fillRect(0, 0, 256, 256);
-  // Soft sunlit meadow patches
+  // Deep lush meadow patches
   for (let i = 0; i < 65; i++) {
     const px = Math.random() * 256;
     const py = Math.random() * 256;
     const pr = 14 + Math.random() * 34;
     const grad = ctx.createRadialGradient(px, py, 2, px, py, pr);
     if (i % 2 === 0) {
-      grad.addColorStop(0, 'rgba(130,178,66,0.28)');
-      grad.addColorStop(1, 'rgba(130,178,66,0)');
+      grad.addColorStop(0, 'rgba(54,116,36,0.34)');
+      grad.addColorStop(1, 'rgba(54,116,36,0)');
     } else {
-      grad.addColorStop(0, 'rgba(56,104,42,0.25)');
-      grad.addColorStop(1, 'rgba(56,104,42,0)');
+      grad.addColorStop(0, 'rgba(20,52,18,0.38)');
+      grad.addColorStop(1, 'rgba(20,52,18,0)');
     }
     ctx.fillStyle = grad;
     ctx.beginPath();
     ctx.arc(px, py, pr, 0, Math.PI * 2);
     ctx.fill();
   }
-  // Fine sunlit grass speckles
+  // Rich emerald turf speckles
   for (let i = 0; i < 4200; i++) {
-    const g = 118 + Math.floor(Math.random() * 58);
-    const r = Math.floor(g * (0.56 + Math.random() * 0.16));
-    const b = Math.floor(g * (0.34 + Math.random() * 0.12));
+    const g = 64 + Math.floor(Math.random() * 52);
+    const r = Math.floor(g * (0.42 + Math.random() * 0.14));
+    const b = Math.floor(g * (0.28 + Math.random() * 0.1));
     ctx.fillStyle = `rgb(${r},${g},${b})`;
     ctx.fillRect(Math.random() * 256, Math.random() * 256, 2 + (i % 2), 2);
   }
@@ -254,7 +300,7 @@ function makeLeafClusterTexture(anisotropy: number): THREE.CanvasTexture {
   ctx.clearRect(0, 0, 256, 256);
 
   // Subtle dark twig stems radiating from center-bottom
-  ctx.strokeStyle = 'rgba(72,56,36,0.85)';
+  ctx.strokeStyle = 'rgba(48,34,20,0.92)';
   ctx.lineWidth = 3;
   ctx.lineCap = 'round';
   const twigs = [
@@ -278,11 +324,11 @@ function makeLeafClusterTexture(anisotropy: number): THREE.CanvasTexture {
     return (seed - 1) / 2147483646;
   };
 
-  // Paint 165 overlapping individual broadleaf blades (shadow base -> mid -> bright sunlit tips)
+  // Paint 165 overlapping individual broadleaf blades (deep shadow base -> rich forest mid -> emerald tips)
   const layers = [
-    { count: 55, radiusMax: 92, palette: ['#2f5e27', '#356b2a', '#285222'], lenMin: 20, lenMax: 32, wid: 11 },
-    { count: 65, radiusMax: 104, palette: ['#4b8b34', '#569b37', '#3e7b2d', '#62a63a'], lenMin: 18, lenMax: 29, wid: 10 },
-    { count: 45, radiusMax: 110, palette: ['#7cbb42', '#8fcf4a', '#6eb03c', '#a3dc52'], lenMin: 15, lenMax: 25, wid: 8.5 },
+    { count: 55, radiusMax: 92, palette: ['#123512', '#174216', '#0f2c0f'], lenMin: 20, lenMax: 32, wid: 11 },
+    { count: 65, radiusMax: 104, palette: ['#1c521b', '#236320', '#184718', '#2a7023'], lenMin: 18, lenMax: 29, wid: 10 },
+    { count: 45, radiusMax: 110, palette: ['#2f7d27', '#3a8c2d', '#286e22', '#479c33'], lenMin: 15, lenMax: 25, wid: 8.5 },
   ];
 
   for (const layer of layers) {
@@ -363,27 +409,32 @@ function makeShopFacade(anisotropy: number): THREE.CanvasTexture {
   c.width = 256;
   c.height = 256;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#e2d9cb';
+  ctx.fillStyle = '#7c533c';
   ctx.fillRect(0, 0, 256, 256);
+  // Subtle brick mortar bands
+  ctx.fillStyle = 'rgba(20,12,8,0.16)';
+  for (let y = 0; y < 120; y += 14) {
+    ctx.fillRect(0, y, 256, 2);
+  }
   // Upper apartment windows
   for (let i = 0; i < 4; i++) {
-    ctx.fillStyle = '#475569';
+    ctx.fillStyle = '#1e293b';
     ctx.fillRect(20 + i * 58, 28, 36, 52);
-    ctx.fillStyle = '#93c5fd';
+    ctx.fillStyle = '#2563eb';
     ctx.fillRect(24 + i * 58, 32, 28, 44);
   }
   // Divider band
-  ctx.fillStyle = '#64748b';
+  ctx.fillStyle = '#334155';
   ctx.fillRect(0, 120, 256, 12);
   // Ground shop windows
-  ctx.fillStyle = '#1e293b';
+  ctx.fillStyle = '#0f172a';
   ctx.fillRect(16, 148, 130, 92);
-  ctx.fillStyle = '#fef3c7';
+  ctx.fillStyle = '#f59e0b';
   ctx.fillRect(22, 154, 118, 80);
   // Shop door
-  ctx.fillStyle = '#334155';
+  ctx.fillStyle = '#1e293b';
   ctx.fillRect(174, 156, 58, 100);
-  ctx.fillStyle = '#bae6fd';
+  ctx.fillStyle = '#0284c7';
   ctx.fillRect(182, 166, 42, 46);
   return finalizeColorTex(c, anisotropy, 1, 1);
 }
@@ -393,24 +444,24 @@ function makeFactoryFacade(anisotropy: number): THREE.CanvasTexture {
   c.width = 256;
   c.height = 256;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#7c848d';
+  ctx.fillStyle = '#323944';
   ctx.fillRect(0, 0, 256, 256);
   // Corrugated vertical ribs
   for (let x = 0; x < 256; x += 16) {
-    ctx.fillStyle = 'rgba(0,0,0,0.08)';
+    ctx.fillStyle = 'rgba(0,0,0,0.22)';
     ctx.fillRect(x, 0, 6, 256);
   }
   // High clerestory windows
   for (let x = 16; x < 240; x += 56) {
-    ctx.fillStyle = '#2d3748';
+    ctx.fillStyle = '#0f172a';
     ctx.fillRect(x, 38, 40, 28);
-    ctx.fillStyle = '#cbd5e1';
+    ctx.fillStyle = '#64748b';
     ctx.fillRect(x + 3, 41, 34, 22);
   }
-  // Hazard stripe near bottom
-  ctx.fillStyle = '#eab308';
+  // Deep amber hazard stripe near bottom
+  ctx.fillStyle = '#d97706';
   ctx.fillRect(0, 210, 256, 16);
-  ctx.fillStyle = '#1e293b';
+  ctx.fillStyle = '#090d14';
   for (let x = -20; x < 280; x += 32) {
     ctx.beginPath();
     ctx.moveTo(x, 226);
@@ -428,19 +479,19 @@ function makeHospitalFacade(anisotropy: number): THREE.CanvasTexture {
   c.width = 256;
   c.height = 256;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#eef2f6';
+  ctx.fillStyle = '#d4dde8';
   ctx.fillRect(0, 0, 256, 256);
-  // Teal/red medical band
-  ctx.fillStyle = '#0284c7';
-  ctx.fillRect(0, 12, 256, 14);
-  // Clean clinical windows
+  // Deep cobalt medical band
+  ctx.fillStyle = '#0369a1';
+  ctx.fillRect(0, 12, 256, 16);
+  // Crisp deep clinical windows
   for (let r = 0; r < 4; r++) {
     for (let col = 0; col < 6; col++) {
       const x = 12 + col * 40;
       const y = 42 + r * 50;
-      ctx.fillStyle = '#cbd5e1';
+      ctx.fillStyle = '#64748b';
       ctx.fillRect(x - 2, y - 2, 32, 30);
-      ctx.fillStyle = r % 2 === 0 && col % 3 === 0 ? '#e0f2fe' : '#60a5fa';
+      ctx.fillStyle = r % 2 === 0 && col % 3 === 0 ? '#38bdf8' : '#1d4ed8';
       ctx.fillRect(x, y, 28, 26);
     }
   }
@@ -452,23 +503,23 @@ function makeHospitalSign(anisotropy: number): THREE.CanvasTexture {
   c.width = 512;
   c.height = 256;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#f8fafc';
+  ctx.fillStyle = '#f1f5f9';
   ctx.fillRect(0, 0, 512, 256);
-  ctx.strokeStyle = '#dc2626';
+  ctx.strokeStyle = '#b91c1c';
   ctx.lineWidth = 14;
   ctx.strokeRect(7, 7, 498, 242);
 
-  // Bold red cross
-  ctx.fillStyle = '#dc2626';
+  // Bold deep crimson cross
+  ctx.fillStyle = '#b91c1c';
   ctx.fillRect(58, 52, 48, 152);
   ctx.fillRect(30, 104, 104, 48);
 
   // Text
-  ctx.fillStyle = '#0f172a';
+  ctx.fillStyle = '#090d16';
   ctx.font = '700 62px "Chakra Petch", sans-serif';
   ctx.textBaseline = 'middle';
   ctx.fillText('HOSPITAL', 162, 106);
-  ctx.fillStyle = '#dc2626';
+  ctx.fillStyle = '#b91c1c';
   ctx.font = '700 32px "Plus Jakarta Sans", sans-serif';
   ctx.fillText('EMERGENCY 24/7', 164, 168);
 
@@ -480,18 +531,18 @@ function makeHelipadTexture(anisotropy: number): THREE.CanvasTexture {
   c.width = 512;
   c.height = 512;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#334155';
+  ctx.fillStyle = '#1c2533';
   ctx.fillRect(0, 0, 512, 512);
 
-  // Yellow outer ring
-  ctx.strokeStyle = '#facc15';
+  // Deep amber-gold outer ring
+  ctx.strokeStyle = '#eab308';
   ctx.lineWidth = 22;
   ctx.beginPath();
   ctx.arc(256, 256, 198, 0, Math.PI * 2);
   ctx.stroke();
 
-  // Inner subtle red ring
-  ctx.strokeStyle = '#ef4444';
+  // Inner deep crimson ring
+  ctx.strokeStyle = '#dc2626';
   ctx.lineWidth = 10;
   ctx.beginPath();
   ctx.arc(256, 256, 168, 0, Math.PI * 2);
@@ -511,10 +562,10 @@ function makeDropoffBayTexture(anisotropy: number): THREE.CanvasTexture {
   c.width = 512;
   c.height = 256;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#29323d';
+  ctx.fillStyle = '#161e29';
   ctx.fillRect(0, 0, 512, 256);
 
-  ctx.strokeStyle = '#facc15';
+  ctx.strokeStyle = '#eab308';
   ctx.lineWidth = 14;
   ctx.strokeRect(12, 12, 488, 232);
 
@@ -525,7 +576,7 @@ function makeDropoffBayTexture(anisotropy: number): THREE.CanvasTexture {
   ctx.fillText('AMBULANCE BAY', 256, 128);
 
   // Red cross corners
-  ctx.fillStyle = '#ef4444';
+  ctx.fillStyle = '#dc2626';
   ctx.fillRect(46, 108, 16, 40);
   ctx.fillRect(34, 120, 40, 16);
   ctx.fillRect(450, 108, 16, 40);
@@ -613,9 +664,9 @@ function makeCurbStoneTexture(anisotropy: number): THREE.CanvasTexture {
   c.height = 64;
   const ctx = c.getContext('2d')!;
   for (let i = 0; i < 8; i++) {
-    ctx.fillStyle = i % 2 === 0 ? '#e2e8f0' : '#334155';
+    ctx.fillStyle = i % 2 === 0 ? '#cbd5e1' : '#1e293b';
     ctx.fillRect(i * 32, 0, 32, 64);
-    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    ctx.fillStyle = 'rgba(0,0,0,0.32)';
     ctx.fillRect(i * 32, 0, 2, 64);
   }
   return finalizeColorTex(c, anisotropy, 6, 1);
@@ -860,8 +911,8 @@ export function createProceduralTextures(renderer: THREE.WebGLRenderer): Procedu
   const sidewalk = makeSidewalkTexture(anisotropy);
   const grass = makeGrassTexture(anisotropy);
   const leafCluster = makeLeafClusterTexture(anisotropy);
-  const officeBlue = makeWindowFacade(anisotropy, '#334155', '#1e293b', '#60a5fa', '#e0f2fe', 4, 10);
-  const officeWarm = makeWindowFacade(anisotropy, '#9a8f82', '#5c534a', '#475569', '#fde68a', 4, 8);
+  const officeBlue = makeWindowFacade(anisotropy, '#121a28', '#080c14', '#1d4ed8', '#38bdf8', 4, 10);
+  const officeWarm = makeWindowFacade(anisotropy, '#523c2c', '#261a12', '#1e293b', '#f59e0b', 4, 8);
   const shopFacade = makeShopFacade(anisotropy);
   const factoryFacade = makeFactoryFacade(anisotropy);
   const hospitalFacade = makeHospitalFacade(anisotropy);
@@ -870,10 +921,12 @@ export function createProceduralTextures(renderer: THREE.WebGLRenderer): Procedu
   const dropoffBay = makeDropoffBayTexture(anisotropy);
   const crosswalk = makeCrosswalkTexture(anisotropy);
   const contactShadow = makeContactShadowTexture(anisotropy);
-  const barrierRedWhite = makeBarrierStripeTexture(anisotropy, '#dc2626', '#f8fafc', '#cbd5e1');
-  const barrierYellowBlack = makeBarrierStripeTexture(anisotropy, '#facc15', '#18181b', '#aeb6c0');
+  const barrierRedWhite = makeBarrierStripeTexture(anisotropy, '#b91c1c', '#f1f5f9', '#4b5563');
+  const barrierYellowBlack = makeBarrierStripeTexture(anisotropy, '#eab308', '#090d14', '#475569');
   const curbStone = makeCurbStoneTexture(anisotropy);
   const busDestSign = makeBusDestTexture(anisotropy);
+  const roadBump = makeRoadBumpTexture(anisotropy);
+  const facadeBump = makeFacadeBumpTexture(anisotropy);
 
   const signs = {
     speed_40: makeSpeedSign(anisotropy, '40'),
@@ -909,6 +962,8 @@ export function createProceduralTextures(renderer: THREE.WebGLRenderer): Procedu
     barrierYellowBlack,
     curbStone,
     busDestSign,
+    roadBump,
+    facadeBump,
     ...Object.values(signs),
   ];
 
@@ -935,6 +990,8 @@ export function createProceduralTextures(renderer: THREE.WebGLRenderer): Procedu
     barrierYellowBlack,
     curbStone,
     busDestSign,
+    roadBump,
+    facadeBump,
     signs,
     dispose: () => {
       all.forEach((t) => t.dispose());

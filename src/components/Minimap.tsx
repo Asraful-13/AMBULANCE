@@ -40,8 +40,8 @@ export function Minimap({ hud }: MinimapProps) {
 
     ctx.clearRect(0, 0, size, size);
 
-    // Dark map base
-    ctx.fillStyle = '#111827';
+    // Deep obsidian map base
+    ctx.fillStyle = '#070b14';
     ctx.fillRect(0, 0, size, size);
 
     ctx.save();
@@ -55,18 +55,18 @@ export function Minimap({ hud }: MinimapProps) {
     const riverY = wz(RIVER_Z);
     const riverH = RIVER_WIDTH * scale;
     if (riverY + riverH / 2 > -half && riverY - riverH / 2 < half) {
-      ctx.fillStyle = '#0284c7';
+      ctx.fillStyle = '#0369a1';
       ctx.fillRect(wx(-ROAD_EXTENT_X - 80), riverY - riverH / 2, (ROAD_EXTENT_X * 2 + 160) * scale, riverH);
     }
 
-    // Draw expanded highway & avenue network with distinct surface tint per road
+    // Draw expanded highway & avenue network with deep distinct surface tint per road
     const rw = ROAD_WIDTH * scale;
     const roadColorFor = (axis: 'x' | 'z', coord: number) => {
       const style = getRoadStyle(axis, coord);
-      if (style === 'concrete_highway') return '#57534e';
-      if (style === 'city_boulevard') return '#334155';
-      if (style === 'ring_tarmac') return '#1e3a5f';
-      return '#2d3748';
+      if (style === 'concrete_highway') return '#3f3b38';
+      if (style === 'city_boulevard') return '#1e293b';
+      if (style === 'ring_tarmac') return '#0f2942';
+      return '#1a2230';
     };
     for (const rx of ROAD_X_LINES) {
       ctx.fillStyle = roadColorFor('z', rx);
@@ -180,9 +180,9 @@ export function Minimap({ hud }: MinimapProps) {
       const bw = b.w * scale;
       const bd = b.d * scale;
       if (bx + bw < -half || bx > half || bz + bd < -half || bz > half) continue;
-      if (b.kind === 'hospital') ctx.fillStyle = '#ef4444';
-      else if (b.kind === 'park') ctx.fillStyle = '#2e7d32';
-      else ctx.fillStyle = '#1f2937';
+      if (b.kind === 'hospital') ctx.fillStyle = '#dc2626';
+      else if (b.kind === 'park') ctx.fillStyle = '#166534';
+      else ctx.fillStyle = '#111827';
       ctx.fillRect(bx, bz, bw, bd);
     }
 
@@ -336,17 +336,17 @@ export function Minimap({ hud }: MinimapProps) {
 
   return (
     <div className="flex flex-col items-start gap-1">
-      <div className="relative overflow-hidden rounded-lg border border-white/25 bg-slate-950/90 shadow-lg w-[104px] h-[104px] sm:w-[120px] sm:h-[120px]">
+      <div className="relative overflow-hidden rounded-xl border-2 border-slate-600/80 bg-[#050912] shadow-[0_10px_24px_rgba(0,0,0,0.7),inset_0_1px_0_rgba(255,255,255,0.16)] w-[106px] h-[106px] sm:w-[122px] sm:h-[122px]">
         <canvas ref={canvasRef} width={128} height={128} className="w-full h-full block" />
-        <div className="absolute top-1 left-1.5 text-[10px] font-bold tracking-wide text-white/80 pointer-events-none">
+        <div className="absolute top-1 left-1.5 px-1 rounded bg-[#050912]/85 text-[9px] font-bold tracking-wider text-amber-300 border border-amber-400/30 pointer-events-none">
           N
         </div>
       </div>
-      <div className="px-1.5 py-0.5 rounded bg-slate-950/85 border border-white/15 text-[11px] font-semibold leading-tight whitespace-nowrap flex items-center gap-1.5">
-        <span className={isHospital ? 'text-red-400' : 'text-emerald-400'}>
+      <div className="px-2 py-0.5 rounded-md bg-[#060b14]/94 border border-white/15 shadow-md text-[11px] font-semibold leading-tight whitespace-nowrap flex items-center gap-1.5">
+        <span className={isHospital ? 'text-red-400 font-bold' : 'text-emerald-400 font-bold'}>
           {isHospital ? 'Hospital' : 'Patient'}
         </span>
-        <span className="text-white/40">·</span>
+        <span className="text-white/35">·</span>
         <span className="font-display tabular-nums text-white">{hud.distanceToTargetM}m</span>
       </div>
     </div>

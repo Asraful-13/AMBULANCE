@@ -31,6 +31,7 @@ const INITIAL_HUD: HudSnapshot = {
   engineOn: false,
   gear: 'D',
   sirenOn: false,
+  overtakeSignalOn: false,
   headlightsOn: false,
   indicator: 'off',
   indicatorBlinkLit: false,
@@ -78,6 +79,7 @@ export default function App() {
   const prevScreenRef = useRef<ScreenId>('menu');
 
   const [save, setSave] = useState<SaveData>(() => loadSaveData());
+  const [previewVehicleId, setPreviewVehicleId] = useState<VehicleId>(() => loadSaveData().selectedVehicle);
   const [screen, setScreenState] = useState<ScreenId>('menu');
   const [activeLevel, setActiveLevel] = useState<LevelDefinition>(LEVELS[0]);
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
@@ -145,11 +147,12 @@ export default function App() {
       },
     });
 
-    engine.setAmbulanceColor(saveRef.current.selectedColorId);
+    engine.setAmbulanceModel(saveRef.current.selectedVehicle, saveRef.current.selectedColorId);
     engine.applySettings(
       saveRef.current.settings.volume,
       saveRef.current.settings.muted,
-      saveRef.current.settings.steeringSensitivity
+      saveRef.current.settings.steeringSensitivity,
+      saveRef.current.settings.overtakeMode
     );
     engineRef.current = engine;
 
@@ -237,6 +240,9 @@ export default function App() {
           break;
         case 'Digit1':
           engine.toggleSiren();
+          break;
+        case 'KeyV':
+          engine.toggleOvertakeSignal();
           break;
         case 'Digit2':
           engine.setControl({ hornNormal: true });
@@ -326,6 +332,11 @@ export default function App() {
 
   const startLevel = useCallback(
     (level: LevelDefinition) => {
+      setPreviewVehicleId(saveRef.current.selectedVehicle);
+      engineRef.current?.setAmbulanceModel(
+        saveRef.current.selectedVehicle,
+        saveRef.current.selectedColorId
+      );
       setActiveLevel(level);
       setResult(null);
       screenRef.current = 'playing';
@@ -348,15 +359,31 @@ export default function App() {
     [updateSave]
   );
 
+  const handlePreviewVehicle = useCallback(
+    (vehicleId: VehicleId) => {
+      setPreviewVehicleId(vehicleId);
+      engineRef.current?.setAmbulanceModel(vehicleId, saveRef.current.selectedColorId);
+      if (saveRef.current.ownedVehicles.includes(vehicleId)) {
+        updateSave((prev) =>
+          prev.selectedVehicle === vehicleId ? prev : { ...prev, selectedVehicle: vehicleId }
+        );
+      }
+    },
+    [updateSave]
+  );
+
   const handleBuyOrSelectVehicle = useCallback(
     (vehicleId: VehicleId) => {
       const item = VEHICLE_CATALOG.find((v) => v.id === vehicleId);
       if (!item || !item.availableNow) return;
+      setPreviewVehicleId(vehicleId);
       updateSave((prev) => {
         if (prev.ownedVehicles.includes(vehicleId)) {
+          engineRef.current?.setAmbulanceModel(vehicleId, prev.selectedColorId);
           return { ...prev, selectedVehicle: vehicleId };
         }
         if (prev.coins < item.price) return prev;
+        engineRef.current?.setAmbulanceModel(vehicleId, prev.selectedColorId);
         return {
           ...prev,
           coins: prev.coins - item.price,
@@ -375,7 +402,8 @@ export default function App() {
         engineRef.current?.applySettings(
           nextSettings.volume,
           nextSettings.muted,
-          nextSettings.steeringSensitivity
+          nextSettings.steeringSensitivity,
+          nextSettings.overtakeMode
         );
         return { ...prev, settings: nextSettings };
       });
@@ -386,11 +414,13 @@ export default function App() {
   const handleResetSave = useCallback(() => {
     const fresh = clearSaveData();
     setSave(fresh);
-    engineRef.current?.setAmbulanceColor(fresh.selectedColorId);
+    setPreviewVehicleId(fresh.selectedVehicle);
+    engineRef.current?.setAmbulanceModel(fresh.selectedVehicle, fresh.selectedColorId);
     engineRef.current?.applySettings(
       fresh.settings.volume,
       fresh.settings.muted,
-      fresh.settings.steeringSensitivity
+      fresh.settings.steeringSensitivity,
+      fresh.settings.overtakeMode
     );
   }, []);
 
@@ -412,6 +442,7 @@ export default function App() {
           onStopEngine={() => engineRef.current?.stopEngine()}
           onToggleGear={(g: GearMode) => engineRef.current?.toggleGear(g)}
           onToggleSiren={() => engineRef.current?.toggleSiren()}
+          onToggleOvertakeSignal={() => engineRef.current?.toggleOvertakeSignal()}
           onToggleHeadlights={() => engineRef.current?.toggleHeadlights()}
           onToggleIndicator={(side) => engineRef.current?.toggleIndicator(side)}
           onCycleCamera={() => engineRef.current?.cycleCamera() ?? 'behind'}
@@ -427,8 +458,11 @@ export default function App() {
       {/* Main Menu */}
       {screen === 'menu' && (
         <MainMenu
-          coins={save.coins}
+          save={save}
+          previewVehicleId={previewVehicleId}
           currentLevel={save.highestUnlockedLevel || 1}
+          onPreviewVehicle={handlePreviewVehicle}
+          onUnlockOrSelectVehicle={handleBuyOrSelectVehicle}
           onPlayQuick={() => startLevel(getLevelByNumber(save.highestUnlockedLevel || 1))}
           onOpenLevels={() => setScreen('levels')}
           onOpenGarage={() => setScreen('garage')}
@@ -445,14 +479,23 @@ export default function App() {
         />
       )}
 
-      {/* Garage (live rotating 3D ambulance + 10 colors + vehicle store) */}
+      {/* Garage (live rotating 3D ambulance + 10 colors + 8 playable vehicle designs) */}
       {screen === 'garage' && (
         <Garage
           save={save}
+          previewVehicleId={previewVehicleId}
           onSelectColor={handleSelectColor}
+          onPreviewVehicle={handlePreviewVehicle}
           onBuyOrSelectVehicle={handleBuyOrSelectVehicle}
           onOrbitDelta={(dx, dy) => engineRef.current?.setGarageOrbitDelta(dx, dy)}
-          onBack={() => setScreen('menu')}
+          onBack={() => {
+            setPreviewVehicleId(saveRef.current.selectedVehicle);
+            engineRef.current?.setAmbulanceModel(
+              saveRef.current.selectedVehicle,
+              saveRef.current.selectedColorId
+            );
+            setScreen('menu');
+          }}
         />
       )}
 
