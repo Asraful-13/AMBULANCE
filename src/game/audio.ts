@@ -283,16 +283,32 @@ export class SoundEngine {
   public updateSiren(dt: number): void {
     if (!this.ctx || !this.sirenActive || !this.sirenOsc || !this.sirenSubOsc) return;
     const now = this.ctx.currentTime;
-    // Authentic smooth modern European / EMS Hi-Lo two-tone ("Nee-Naw" every ~0.58s)
-    this.sirenPhase += dt;
-    const hi = Math.floor(this.sirenPhase / 0.56) % 2 === 0;
-    if (hi !== this.sirenHiState) {
+    // Authentic original Ambulance 101/108 rooftop PA hooter:
+    // Cycles smoothly between dramatic Wail sweep (0..5.2s) and urgent rapid Hi-Lo/Yelp (5.2..9.2s)
+    this.sirenPhase = (this.sirenPhase + dt) % 9.2;
+    let targetHz = 780;
+    let glideSec = 0.032;
+
+    if (this.sirenPhase < 5.2) {
+      // Classic sweeping ambulance Wail (620 Hz <-> 1280 Hz)
+      const wailPos = (this.sirenPhase % 2.6) / 2.6;
+      const tri = wailPos < 0.52 ? wailPos / 0.52 : 1 - (wailPos - 0.52) / 0.48;
+      // Exponential-like curve mimics real air-raid / EMS horn rotor pitch curve
+      const curved = Math.pow(Math.max(0, Math.min(1, tri)), 1.25);
+      targetHz = 620 + curved * 660;
+      glideSec = 0.03;
+    } else {
+      // Urgent alternating high-cut ambulance hooter ("Wee-Woo / Yelp")
+      const yelpPhase = this.sirenPhase - 5.2;
+      const hi = Math.floor(yelpPhase / 0.28) % 2 === 0;
       this.sirenHiState = hi;
-      // Rich pleasant musical fifth-ish interval (D5 / A4 — urgent, unmistakable, never harsh!)
-      const targetHz = hi ? 587.33 : 440.0;
-      this.sirenOsc.frequency.setTargetAtTime(targetHz, now, 0.022);
-      this.sirenSubOsc.frequency.setTargetAtTime(targetHz * 2.0, now, 0.022);
+      targetHz = hi ? 1040 : 760;
+      glideSec = 0.018;
     }
+
+    this.sirenOsc.frequency.setTargetAtTime(targetHz, now, glideSec);
+    // Slight harmonic thickness & subtle octave shimmer matching a real megaphone speaker
+    this.sirenSubOsc.frequency.setTargetAtTime(targetHz * 2.003, now, glideSec);
   }
 
   public setSirenOn(on: boolean): void {
@@ -306,36 +322,42 @@ export class SoundEngine {
       this.sirenPhase = 0;
       this.sirenHiState = true;
 
-      // Smooth warm lowpass so tone sounds rounded and real, never piercing
-      const filter = this.ctx.createBiquadFilter();
-      filter.type = 'lowpass';
-      filter.frequency.value = 1480;
-      filter.Q.value = 0.85;
+      // Rooftop horn/megaphone speaker formant: cuts through traffic noise like a real hooter!
+      const band = this.ctx.createBiquadFilter();
+      band.type = 'bandpass';
+      band.frequency.value = 1180;
+      band.Q.value = 1.05;
+
+      const lowpass = this.ctx.createBiquadFilter();
+      lowpass.type = 'lowpass';
+      lowpass.frequency.value = 2650;
+      lowpass.Q.value = 0.9;
 
       const gain = this.ctx.createGain();
       gain.gain.setValueAtTime(0.0001, now);
-      gain.gain.exponentialRampToValueAtTime(0.14, now + 0.06);
+      gain.gain.exponentialRampToValueAtTime(0.24, now + 0.05);
 
-      // Subtle short street-echo delay for outdoor ambulance realism
+      // Subtle outdoor urban reflection echo so it sounds like a real open-road ambulance
       const delay = this.ctx.createDelay(0.4);
-      delay.delayTime.value = 0.19;
+      delay.delayTime.value = 0.17;
       const echoGain = this.ctx.createGain();
-      echoGain.gain.value = 0.22;
+      echoGain.gain.value = 0.2;
 
       const osc = this.ctx.createOscillator();
-      osc.type = 'triangle';
-      osc.frequency.value = 587.33;
+      osc.type = 'sawtooth';
+      osc.frequency.value = 660;
 
       const harm = this.ctx.createOscillator();
-      harm.type = 'sine';
-      harm.frequency.value = 1174.66;
+      harm.type = 'square';
+      harm.frequency.value = 1322;
       const harmGain = this.ctx.createGain();
-      harmGain.gain.value = 0.16;
+      harmGain.gain.value = 0.2;
 
-      osc.connect(filter);
+      osc.connect(band);
       harm.connect(harmGain);
-      harmGain.connect(filter);
-      filter.connect(gain);
+      harmGain.connect(band);
+      band.connect(lowpass);
+      lowpass.connect(gain);
       gain.connect(this.masterGain);
 
       // Feed subtle echo into master

@@ -10,6 +10,7 @@ import {
   Coins,
   Fuel,
   Heart,
+  Lightbulb,
   Megaphone,
   Moon,
   Navigation,
@@ -37,6 +38,7 @@ interface GameHudProps {
   onStopEngine: () => void;
   onToggleGear: (next: GearMode) => void;
   onToggleSiren: () => void;
+  onToggleHeadlights: () => void;
   onToggleIndicator: (side: 'left' | 'right') => void;
   onCycleCamera: () => CameraMode;
   onToggle360: () => void;
@@ -64,6 +66,7 @@ export function GameHud({
   onStopEngine,
   onToggleGear,
   onToggleSiren,
+  onToggleHeadlights,
   onToggleIndicator,
   onCycleCamera,
   onToggle360,
@@ -461,103 +464,111 @@ export function GameHud({
           )}
         </div>
 
-        {/* Bottom-Right Zone: Circular Cockpit Control Pod + Stylish Motorsport Pedals */}
-        <div className="pointer-events-auto flex items-end gap-2.5 sm:gap-3.5">
-          {/* Circular Dial Pod housing Start · Stop · D/R Reverse · Siren · Horn · Air Horn */}
-          <div className="relative w-[138px] h-[138px] sm:w-[154px] sm:h-[154px] rounded-full bg-slate-950/92 border-2 border-slate-500/65 shadow-[0_8px_28px_rgba(0,0,0,0.7),inset_0_0_22px_rgba(56,189,248,0.14)] shrink-0">
-            {/* Subtle inner concentric dial ring */}
-            <div className="absolute inset-2 rounded-full border border-white/10 pointer-events-none" />
-
-            {/* Top: START (left) & STOP (right) */}
+        {/* Bottom-Right Zone: Individual floating round buttons curving along right corner + Motorsport Pedals */}
+        <div className="pointer-events-auto flex flex-col items-end gap-2">
+          {/* Upper row of individual round buttons right above pedals */}
+          <div className="flex items-center gap-2">
+            {/* START */}
             <button
               type="button"
               onClick={onStartEngine}
               aria-label="Start engine"
-              className={`touch-game absolute top-2 left-1/2 -translate-x-[108%] w-11 h-11 rounded-full border flex flex-col items-center justify-center text-[9px] font-bold leading-none transition cursor-pointer active:scale-90 ${
+              className={`touch-game w-11 h-11 sm:w-12 sm:h-12 rounded-full border-2 flex flex-col items-center justify-center text-[8px] font-bold leading-none transition cursor-pointer active:scale-90 shadow-lg ${
                 hud.engineOn
-                  ? 'bg-emerald-500/35 border-emerald-400 text-emerald-200 shadow-[0_0_10px_rgba(16,185,129,0.55)]'
-                  : 'bg-emerald-600 border-emerald-200 text-white hover:bg-emerald-500 shadow-[0_0_12px_rgba(16,185,129,0.75)]'
+                  ? 'bg-emerald-500/40 border-emerald-300 text-emerald-100 shadow-[0_0_12px_rgba(16,185,129,0.6)]'
+                  : 'bg-emerald-600/95 border-emerald-200 text-white hover:bg-emerald-500 shadow-[0_0_12px_rgba(16,185,129,0.7)]'
               }`}
             >
               <Power className="w-3.5 h-3.5 mb-0.5" />
               <span>START</span>
             </button>
 
+            {/* STOP */}
             <button
               type="button"
               onClick={onStopEngine}
               aria-label="Stop engine"
-              className={`touch-game absolute top-2 left-1/2 translate-x-[8%] w-11 h-11 rounded-full border flex flex-col items-center justify-center text-[9px] font-bold leading-none transition cursor-pointer active:scale-90 ${
+              className={`touch-game w-11 h-11 sm:w-12 sm:h-12 rounded-full border-2 flex flex-col items-center justify-center text-[8px] font-bold leading-none transition cursor-pointer active:scale-90 shadow-lg ${
                 !hud.engineOn
-                  ? 'bg-slate-800/90 border-white/20 text-slate-400'
-                  : 'bg-red-800/95 border-red-300/80 text-red-50 hover:bg-red-700'
+                  ? 'bg-slate-900/90 border-white/20 text-slate-400'
+                  : 'bg-red-800/95 border-red-300 text-red-50 hover:bg-red-700'
               }`}
             >
               <Square className="w-3 h-3 fill-current mb-0.5" />
               <span>STOP</span>
             </button>
 
-            {/* Left: Normal HORN */}
+            {/* LIGHT (Ambulance Headlights ON/OFF) */}
             <button
               type="button"
-              aria-label="Horn"
-              {...bindHold('hornNormal')}
-              className="touch-game absolute left-1.5 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full border bg-slate-900/95 active:bg-sky-500 active:text-slate-950 border-sky-400/50 text-sky-200 flex flex-col items-center justify-center text-[8px] font-bold leading-none cursor-pointer shadow"
+              onClick={onToggleHeadlights}
+              aria-label="Toggle ambulance lights"
+              className={`touch-game w-11 h-11 sm:w-12 sm:h-12 rounded-full border-2 flex flex-col items-center justify-center text-[8px] font-bold leading-none transition cursor-pointer active:scale-90 shadow-lg ${
+                hud.headlightsOn
+                  ? 'bg-amber-400 border-amber-100 text-slate-950 shadow-[0_0_14px_rgba(251,191,36,0.8)]'
+                  : 'bg-slate-950/90 border-amber-400/50 text-amber-200 hover:bg-slate-800'
+              }`}
             >
-              <Volume2 className="w-3.5 h-3.5 mb-0.5" />
-              <span>HORN</span>
+              <Lightbulb className="w-3.5 h-3.5 mb-0.5" />
+              <span>LIGHT</span>
             </button>
 
-            {/* Center Core: SIREN toggle */}
+            {/* SIREN */}
             <button
               type="button"
               onClick={onToggleSiren}
               aria-label="Toggle siren"
-              className={`touch-game absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-12 h-12 rounded-full border-2 flex flex-col items-center justify-center text-[8px] font-bold leading-none cursor-pointer transition active:scale-90 ${
+              className={`touch-game w-11 h-11 sm:w-12 sm:h-12 rounded-full border-2 flex flex-col items-center justify-center text-[8px] font-bold leading-none cursor-pointer transition active:scale-90 shadow-lg ${
                 hud.sirenOn
                   ? 'bg-red-600 border-white text-white shadow-[0_0_18px_rgba(255,0,0,0.95)]'
-                  : 'bg-red-950/90 border-red-500/70 text-red-200 hover:bg-red-900'
+                  : 'bg-red-950/92 border-red-500/75 text-red-200 hover:bg-red-900'
               }`}
             >
               <Siren className="w-4 h-4 mb-0.5" />
               <span>SIREN</span>
             </button>
+          </div>
 
-            {/* Right: Loud AIR HORN */}
-            <button
-              type="button"
-              aria-label="Air horn"
-              {...bindHold('hornAir')}
-              className="touch-game absolute right-1.5 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full border bg-slate-900/95 active:bg-amber-400 active:text-slate-950 border-amber-400/60 text-amber-200 flex flex-col items-center justify-center text-[8px] font-bold leading-none cursor-pointer shadow"
-            >
-              <Megaphone className="w-3.5 h-3.5 mb-0.5" />
-              <span>AIR</span>
-            </button>
-
-            {/* Bottom Arc inside circle: D / R (Forward / Reverse) gear switch */}
-            <div className="absolute bottom-2 left-1/2 -translate-x-1/2 flex items-center bg-slate-900 border border-white/25 rounded-full p-0.5 shadow-inner">
+          {/* Lower row: separate round HORN / AIR / D-R beside the 3 metallic pedals */}
+          <div className="flex items-end gap-2 sm:gap-2.5">
+            {/* Separate round action buttons tucked cleanly on the left of the pedals */}
+            <div className="flex items-end gap-2 pb-1">
               <button
                 type="button"
-                onClick={() => onToggleGear('D')}
-                aria-label="Drive gear"
-                className={`h-7 w-9 rounded-full text-[11px] font-display font-bold cursor-pointer transition ${
-                  hud.gear === 'D' ? 'bg-sky-400 text-slate-950 shadow' : 'text-slate-400 hover:text-white'
+                aria-label="Toggle drive or reverse gear"
+                onClick={() => onToggleGear(hud.gear === 'D' ? 'R' : 'D')}
+                className={`touch-game w-11 h-11 sm:w-12 sm:h-12 rounded-full border-2 flex flex-col items-center justify-center leading-none cursor-pointer transition active:scale-90 shadow-lg ${
+                  hud.gear === 'D'
+                    ? 'bg-sky-500/90 border-sky-200 text-slate-950'
+                    : 'bg-amber-400 border-amber-100 text-slate-950'
                 }`}
               >
-                D
+                <span className="font-display text-sm font-bold leading-none">{hud.gear}</span>
+                <span className="text-[7px] font-bold tracking-wide mt-0.5">
+                  {hud.gear === 'D' ? 'FWD' : 'REV'}
+                </span>
               </button>
+
               <button
                 type="button"
-                onClick={() => onToggleGear('R')}
-                aria-label="Reverse gear"
-                className={`h-7 w-9 rounded-full text-[11px] font-display font-bold cursor-pointer transition ${
-                  hud.gear === 'R' ? 'bg-amber-400 text-slate-950 shadow' : 'text-slate-400 hover:text-white'
-                }`}
+                aria-label="Horn"
+                {...bindHold('hornNormal')}
+                className="touch-game w-11 h-11 sm:w-12 sm:h-12 rounded-full border-2 bg-slate-950/92 active:bg-sky-400 active:text-slate-950 border-sky-400/70 text-sky-200 flex flex-col items-center justify-center text-[8px] font-bold leading-none cursor-pointer shadow-lg transition active:scale-90"
               >
-                R
+                <Volume2 className="w-3.5 h-3.5 mb-0.5" />
+                <span>HORN</span>
+              </button>
+
+              <button
+                type="button"
+                aria-label="Air horn"
+                {...bindHold('hornAir')}
+                className="touch-game w-11 h-11 sm:w-12 sm:h-12 rounded-full border-2 bg-slate-950/92 active:bg-amber-400 active:text-slate-950 border-amber-400/75 text-amber-200 flex flex-col items-center justify-center text-[8px] font-bold leading-none cursor-pointer shadow-lg transition active:scale-90"
+              >
+                <Megaphone className="w-3.5 h-3.5 mb-0.5" />
+                <span>AIR</span>
               </button>
             </div>
-          </div>
 
           {/* Stylish Metallic Motorsport Pedals: BRAKE · BACKWARD (REV) · FORWARD (GAS) */}
           <div className="flex items-end gap-2">
@@ -579,15 +590,14 @@ export function GameHud({
               onPointerDown={(e) => {
                 e.preventDefault();
                 e.currentTarget.setPointerCapture(e.pointerId);
-                onToggleGear('R');
-                onControl({ throttle: true });
+                onControl({ reversePedal: true, drivePedal: false });
               }}
               onPointerUp={(e) => {
                 e.preventDefault();
-                onControl({ throttle: false });
+                onControl({ reversePedal: false });
               }}
               onPointerCancel={() => {
-                onControl({ throttle: false });
+                onControl({ reversePedal: false });
               }}
               className="touch-game w-14 h-[80px] sm:w-[60px] sm:h-[90px] rounded-xl bg-[repeating-linear-gradient(180deg,rgba(146,64,14,0.96)_0px,rgba(146,64,14,0.96)_7px,rgba(69,26,3,0.98)_7px,rgba(69,26,3,0.98)_12px)] active:bg-[repeating-linear-gradient(180deg,#f59e0b_0px,#f59e0b_7px,#b45309_7px,#b45309_12px)] border-2 border-amber-400/90 shadow-[0_6px_16px_rgba(245,158,11,0.4),inset_0_2px_4px_rgba(255,255,255,0.28)] active:translate-y-0.5 active:scale-95 text-amber-50 font-display text-[10px] sm:text-[11px] font-bold flex flex-col items-center justify-center gap-1 cursor-pointer transition-transform"
             >
@@ -602,15 +612,14 @@ export function GameHud({
               onPointerDown={(e) => {
                 e.preventDefault();
                 e.currentTarget.setPointerCapture(e.pointerId);
-                onToggleGear('D');
-                onControl({ throttle: true });
+                onControl({ drivePedal: true, reversePedal: false });
               }}
               onPointerUp={(e) => {
                 e.preventDefault();
-                onControl({ throttle: false });
+                onControl({ drivePedal: false });
               }}
               onPointerCancel={() => {
-                onControl({ throttle: false });
+                onControl({ drivePedal: false });
               }}
               className="touch-game w-16 h-[96px] sm:w-[70px] sm:h-[112px] rounded-xl bg-[repeating-linear-gradient(180deg,rgba(6,95,70,0.96)_0px,rgba(6,95,70,0.96)_8px,rgba(2,44,34,0.98)_8px,rgba(2,44,34,0.98)_14px)] active:bg-[repeating-linear-gradient(180deg,#10b981_0px,#10b981_8px,#047857_8px,#047857_14px)] border-2 border-emerald-300/95 shadow-[0_8px_20px_rgba(16,185,129,0.5),inset_0_2px_5px_rgba(255,255,255,0.34)] active:translate-y-0.5 active:scale-95 text-emerald-50 font-display text-[11px] sm:text-xs font-bold flex flex-col items-center justify-center gap-1 cursor-pointer transition-transform"
             >
@@ -620,6 +629,7 @@ export function GameHud({
                 {hud.speedKmh}
               </span>
             </button>
+          </div>
           </div>
         </div>
       </div>

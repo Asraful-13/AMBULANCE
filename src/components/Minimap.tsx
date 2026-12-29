@@ -247,6 +247,14 @@ export function Minimap({ hud }: MinimapProps) {
       const tx = wx(t.x);
       const tz = wz(t.z);
       if (Math.abs(tx) > half || Math.abs(tz) > half) continue;
+      if (t.kind === 'hydra' || t.kind === 'farana') {
+        ctx.fillStyle = t.kind === 'hydra' ? '#facc15' : '#f97316';
+        ctx.fillRect(tx - 3.5, tz - 3.5, 7, 7);
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(tx - 3.5, tz - 3.5, 7, 7);
+        continue;
+      }
       ctx.fillStyle =
         t.kind === 'police'
           ? pFlash ? '#ff1744' : '#2979ff'

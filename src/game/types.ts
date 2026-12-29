@@ -247,6 +247,8 @@ export interface ControlState {
   steerWheelValue: number; // -1 (left) to +1 (right)
   hornNormal: boolean;
   hornAir: boolean;
+  drivePedal?: boolean;
+  reversePedal?: boolean;
 }
 
 export interface MissionResult {
@@ -273,7 +275,7 @@ export interface MinimapTrafficDot {
   x: number;
   z: number;
   yaw: number;
-  kind: 'car' | 'bus' | 'truck' | 'bike' | 'police';
+  kind: 'car' | 'bus' | 'truck' | 'bike' | 'police' | 'hydra' | 'farana';
 }
 
 export interface MinimapSignalDot {
@@ -288,6 +290,7 @@ export interface HudSnapshot {
   engineOn: boolean;
   gear: GearMode;
   sirenOn: boolean;
+  headlightsOn: boolean;
   indicator: IndicatorState;
   indicatorBlinkLit: boolean;
   cameraMode: CameraMode;

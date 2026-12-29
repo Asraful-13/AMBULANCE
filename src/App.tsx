@@ -29,6 +29,7 @@ const INITIAL_HUD: HudSnapshot = {
   engineOn: false,
   gear: 'D',
   sirenOn: false,
+  headlightsOn: false,
   indicator: 'off',
   indicatorBlinkLit: false,
   cameraMode: 'behind',
@@ -391,6 +392,7 @@ export default function App() {
           onStopEngine={() => engineRef.current?.stopEngine()}
           onToggleGear={(g: GearMode) => engineRef.current?.toggleGear(g)}
           onToggleSiren={() => engineRef.current?.toggleSiren()}
+          onToggleHeadlights={() => engineRef.current?.toggleHeadlights()}
           onToggleIndicator={(side) => engineRef.current?.toggleIndicator(side)}
           onCycleCamera={() => engineRef.current?.cycleCamera() ?? 'behind'}
           onToggle360={() => engineRef.current?.toggleAutoRotate360()}

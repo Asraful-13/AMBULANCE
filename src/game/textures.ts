@@ -8,6 +8,7 @@ export interface ProceduralTextureSet {
   policeSideDecal: THREE.CanvasTexture;
   sidewalk: THREE.CanvasTexture;
   grass: THREE.CanvasTexture;
+  leafCluster: THREE.CanvasTexture;
   officeBlue: THREE.CanvasTexture;
   officeWarm: THREE.CanvasTexture;
   shopFacade: THREE.CanvasTexture;
@@ -214,16 +215,107 @@ function makeGrassTexture(anisotropy: number): THREE.CanvasTexture {
   c.width = 256;
   c.height = 256;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#4e7b47';
+  ctx.fillStyle = '#5c8f3e';
   ctx.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 3500; i++) {
-    const g = 104 + Math.floor(Math.random() * 44);
-    const r = Math.floor(g * 0.62);
-    const b = Math.floor(g * 0.56);
-    ctx.fillStyle = `rgb(${r},${g},${b})`;
-    ctx.fillRect(Math.random() * 256, Math.random() * 256, 3, 3);
+  // Soft sunlit meadow patches
+  for (let i = 0; i < 65; i++) {
+    const px = Math.random() * 256;
+    const py = Math.random() * 256;
+    const pr = 14 + Math.random() * 34;
+    const grad = ctx.createRadialGradient(px, py, 2, px, py, pr);
+    if (i % 2 === 0) {
+      grad.addColorStop(0, 'rgba(130,178,66,0.28)');
+      grad.addColorStop(1, 'rgba(130,178,66,0)');
+    } else {
+      grad.addColorStop(0, 'rgba(56,104,42,0.25)');
+      grad.addColorStop(1, 'rgba(56,104,42,0)');
+    }
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(px, py, pr, 0, Math.PI * 2);
+    ctx.fill();
   }
-  return finalizeColorTex(c, anisotropy, 24, 24);
+  // Fine sunlit grass speckles
+  for (let i = 0; i < 4200; i++) {
+    const g = 118 + Math.floor(Math.random() * 58);
+    const r = Math.floor(g * (0.56 + Math.random() * 0.16));
+    const b = Math.floor(g * (0.34 + Math.random() * 0.12));
+    ctx.fillStyle = `rgb(${r},${g},${b})`;
+    ctx.fillRect(Math.random() * 256, Math.random() * 256, 2 + (i % 2), 2);
+  }
+  return finalizeColorTex(c, anisotropy, 28, 28);
+}
+
+function makeLeafClusterTexture(anisotropy: number): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, 256, 256);
+
+  // Subtle dark twig stems radiating from center-bottom
+  ctx.strokeStyle = 'rgba(72,56,36,0.85)';
+  ctx.lineWidth = 3;
+  ctx.lineCap = 'round';
+  const twigs = [
+    [128, 178, 72, 102],
+    [128, 178, 184, 98],
+    [128, 178, 128, 62],
+    [128, 146, 86, 152],
+    [128, 146, 172, 148],
+  ];
+  for (const [x1, y1, x2, y2] of twigs) {
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+  }
+
+  // Deterministic PRNG so leaf sprays always look lush and balanced
+  let seed = 1337;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+
+  // Paint 165 overlapping individual broadleaf blades (shadow base -> mid -> bright sunlit tips)
+  const layers = [
+    { count: 55, radiusMax: 92, palette: ['#2f5e27', '#356b2a', '#285222'], lenMin: 20, lenMax: 32, wid: 11 },
+    { count: 65, radiusMax: 104, palette: ['#4b8b34', '#569b37', '#3e7b2d', '#62a63a'], lenMin: 18, lenMax: 29, wid: 10 },
+    { count: 45, radiusMax: 110, palette: ['#7cbb42', '#8fcf4a', '#6eb03c', '#a3dc52'], lenMin: 15, lenMax: 25, wid: 8.5 },
+  ];
+
+  for (const layer of layers) {
+    for (let i = 0; i < layer.count; i++) {
+      const ang = rand() * Math.PI * 2;
+      const dist = Math.pow(rand(), 0.62) * layer.radiusMax;
+      const lx = 128 + Math.cos(ang) * dist;
+      const ly = 128 + Math.sin(ang) * dist * 0.92;
+      // Keep leaves nicely away from canvas border so alpha cards never clip square
+      if (lx < 18 || lx > 238 || ly < 18 || ly > 238) continue;
+
+      const rot = ang + (rand() - 0.5) * 1.15;
+      const len = layer.lenMin + rand() * (layer.lenMax - layer.lenMin);
+      const wid = layer.wid * (0.78 + rand() * 0.45);
+      ctx.save();
+      ctx.translate(lx, ly);
+      ctx.rotate(rot);
+      ctx.fillStyle = layer.palette[Math.floor(rand() * layer.palette.length)];
+      ctx.beginPath();
+      ctx.moveTo(-len * 0.45, 0);
+      ctx.quadraticCurveTo(0, -wid, len * 0.55, 0);
+      ctx.quadraticCurveTo(0, wid, -len * 0.45, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = Math.min(4, anisotropy);
+  tex.needsUpdate = true;
+  return tex;
 }
 
 function makeWindowFacade(
@@ -767,6 +859,7 @@ export function createProceduralTextures(renderer: THREE.WebGLRenderer): Procedu
   const policeSideDecal = makePoliceSideDecalTexture(anisotropy);
   const sidewalk = makeSidewalkTexture(anisotropy);
   const grass = makeGrassTexture(anisotropy);
+  const leafCluster = makeLeafClusterTexture(anisotropy);
   const officeBlue = makeWindowFacade(anisotropy, '#334155', '#1e293b', '#60a5fa', '#e0f2fe', 4, 10);
   const officeWarm = makeWindowFacade(anisotropy, '#9a8f82', '#5c534a', '#475569', '#fde68a', 4, 8);
   const shopFacade = makeShopFacade(anisotropy);
@@ -801,6 +894,7 @@ export function createProceduralTextures(renderer: THREE.WebGLRenderer): Procedu
     policeSideDecal,
     sidewalk,
     grass,
+    leafCluster,
     officeBlue,
     officeWarm,
     shopFacade,
@@ -826,6 +920,7 @@ export function createProceduralTextures(renderer: THREE.WebGLRenderer): Procedu
     policeSideDecal,
     sidewalk,
     grass,
+    leafCluster,
     officeBlue,
     officeWarm,
     shopFacade,

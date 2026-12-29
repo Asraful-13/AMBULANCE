@@ -1272,7 +1272,7 @@ function bakeTrafficPrototype(
 }
 
 export function createTrafficVehicle(
-  kind: 'car' | 'bus' | 'truck' | 'bike' | 'police',
+  kind: 'car' | 'bus' | 'truck' | 'bike' | 'police' | 'hydra' | 'farana',
   colorHex: string,
   shadowTex: THREE.CanvasTexture,
   busDestSign?: THREE.CanvasTexture,
@@ -1758,7 +1758,7 @@ export function createTrafficVehicle(
         w.position.set(x, 0.46, z);
         src.add(w);
       });
-    } else {
+    } else if (kind === 'bike') {
       const sh = new THREE.Mesh(
         new THREE.PlaneGeometry(1.15, 2.55),
         getShadowMat(shadowTex, 0.5)
@@ -1839,11 +1839,211 @@ export function createTrafficVehicle(
       src.add(tl);
     }
 
+    if (kind === 'hydra') {
+      // Iconic yellow mobile Hydra pick-and-carry crane (compact rear tractor + angled steel jib boom + hook)
+      const sh = new THREE.Mesh(
+        new THREE.PlaneGeometry(3.2, 7.6),
+        getShadowMat(shadowTex, 0.62)
+      );
+      sh.rotation.x = -Math.PI / 2;
+      sh.position.set(0, 0.03, -0.35);
+      src.add(sh);
+
+      // Rear tractor body & heavy matte-black counterweight
+      const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.72, 4.4), darkMat);
+      chassis.position.set(0, 0.86, 0.4);
+      src.add(chassis);
+      const hood = new THREE.Mesh(new THREE.BoxGeometry(1.92, 0.95, 1.95), bodyMat);
+      hood.position.set(0, 1.48, 1.55);
+      src.add(hood);
+      const counterWt = new THREE.Mesh(new THREE.BoxGeometry(2.12, 0.98, 0.65), darkMat);
+      counterWt.position.set(0, 1.38, 2.55);
+      src.add(counterWt);
+      const hazardStrip = new THREE.Mesh(new THREE.BoxGeometry(2.14, 0.24, 0.08), amberMat);
+      hazardStrip.position.set(0, 1.1, 2.89);
+      src.add(hazardStrip);
+
+      // Tall yellow operator cab with tinted windows
+      const cab = new THREE.Mesh(new THREE.BoxGeometry(1.72, 1.52, 1.45), bodyMat);
+      cab.position.set(0, 1.98, 0.02);
+      src.add(cab);
+      const cabFrontGlass = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.72, 0.08), glassMat);
+      cabFrontGlass.position.set(0, 2.18, -0.71);
+      src.add(cabFrontGlass);
+      const cabSideGlass = new THREE.Mesh(new THREE.BoxGeometry(1.76, 0.66, 0.98), glassMat);
+      cabSideGlass.position.set(0, 2.18, 0.02);
+      src.add(cabSideGlass);
+
+      // Oversized rugged front tractor drive tires + smaller rear steering tires
+      [-1.06, 1.06].forEach((wx) => {
+        const fw = buildAlloyWheel(0.76, 0.44, tireMat, bodyMat);
+        fw.position.set(wx, 0.76, -1.05);
+        src.add(fw);
+        const rw = buildAlloyWheel(0.56, 0.34, tireMat, bodyMat);
+        rw.position.set(wx * 0.94, 0.56, 1.85);
+        src.add(rw);
+      });
+
+      // Angled steel telescopic/box jib boom rising forward from pivot turret
+      const turret = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.05, 1.2), bodyMat);
+      turret.position.set(0, 1.85, -0.82);
+      src.add(turret);
+      const boomOuter = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.62, 5.2), bodyMat);
+      boomOuter.position.set(0, 3.25, -2.15);
+      boomOuter.rotation.x = 0.56;
+      src.add(boomOuter);
+      const boomTip = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.44, 2.2), darkMat);
+      boomTip.position.set(0, 4.78, -4.1);
+      boomTip.rotation.x = 0.56;
+      src.add(boomTip);
+
+      // Twin chrome hydraulic lift pistons
+      [-0.36, 0.36].forEach((px) => {
+        const ram = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 2.35, 6), chromeMat);
+        ram.position.set(px, 2.35, -1.65);
+        ram.rotation.x = 0.42;
+        src.add(ram);
+      });
+
+      // Pulley cables & suspended yellow/black lifting hook block
+      [-0.08, 0.08].forEach((cx) => {
+        const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 2.2, 5), darkMat);
+        cable.position.set(cx, 4.08, -4.85);
+        src.add(cable);
+      });
+      const hookBlock = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.48, 0.34), amberMat);
+      hookBlock.position.set(0, 2.86, -4.85);
+      src.add(hookBlock);
+      const hookBar = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.28, 0.16), darkMat);
+      hookBar.position.set(0, 2.52, -4.85);
+      src.add(hookBar);
+
+      // Roof amber warning beacon + headlights + taillights
+      const beacon = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 0.2, 8), amberMat);
+      beacon.position.set(0, 2.84, 0.02);
+      src.add(beacon);
+      [-0.78, 0.78].forEach((hx) => {
+        const hl = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.16, 0.08), headMat);
+        hl.position.set(hx, 1.04, -1.82);
+        src.add(hl);
+        const tl = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.16, 0.08), tailMat);
+        tl.position.set(hx, 1.02, 2.88);
+        src.add(tl);
+      });
+    } else if (kind === 'farana') {
+      // Iconic heavy articulated Farana F15/F20 pick-and-carry crane (longer twin-chassis + massive boxed boom)
+      const sh = new THREE.Mesh(
+        new THREE.PlaneGeometry(3.6, 9.2),
+        getShadowMat(shadowTex, 0.65)
+      );
+      sh.rotation.x = -Math.PI / 2;
+      sh.position.set(0, 0.03, -0.4);
+      src.add(sh);
+
+      // Articulated rear engine deck + heavy front ballast frame
+      const rearFrame = new THREE.Mesh(new THREE.BoxGeometry(2.3, 1.05, 3.15), bodyMat);
+      rearFrame.position.set(0, 1.24, 1.55);
+      src.add(rearFrame);
+      const rearGrill = new THREE.Mesh(new THREE.BoxGeometry(2.34, 0.72, 0.25), darkMat);
+      rearGrill.position.set(0, 1.28, 3.12);
+      src.add(rearGrill);
+      const counterWeight = new THREE.Mesh(new THREE.BoxGeometry(2.38, 1.12, 0.78), darkMat);
+      counterWeight.position.set(0, 1.48, 3.25);
+      src.add(counterWeight);
+      const counterStripe = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.26, 0.1), amberMat);
+      counterStripe.position.set(0, 1.16, 3.65);
+      src.add(counterStripe);
+
+      const frontDeck = new THREE.Mesh(new THREE.BoxGeometry(2.36, 0.85, 2.8), darkMat);
+      frontDeck.position.set(0, 1.02, -1.25);
+      src.add(frontDeck);
+      const noseFender = new THREE.Mesh(new THREE.BoxGeometry(2.42, 0.56, 1.25), bodyMat);
+      noseFender.position.set(0, 1.25, -2.05);
+      src.add(noseFender);
+
+      // High panoramic glass operator cab
+      const cab = new THREE.Mesh(new THREE.BoxGeometry(1.92, 1.65, 1.68), bodyMat);
+      cab.position.set(0, 2.25, 0.42);
+      src.add(cab);
+      const cabWin = new THREE.Mesh(new THREE.BoxGeometry(1.74, 0.86, 0.08), glassMat);
+      cabWin.position.set(0, 2.46, -0.42);
+      src.add(cabWin);
+      const cabSides = new THREE.Mesh(new THREE.BoxGeometry(1.96, 0.78, 1.22), glassMat);
+      cabSides.position.set(0, 2.46, 0.42);
+      src.add(cabSides);
+
+      // Oversized dual-style front ballast tires + heavy rear wheels
+      [-1.18, 1.18].forEach((wx) => {
+        const fwOuter = buildAlloyWheel(0.84, 0.56, tireMat, darkMat);
+        fwOuter.position.set(wx, 0.84, -1.42);
+        src.add(fwOuter);
+        const rw = buildAlloyWheel(0.68, 0.44, tireMat, bodyMat);
+        rw.position.set(wx * 0.96, 0.68, 1.98);
+        src.add(rw);
+      });
+
+      // Heavy wide boxed telescopic Farana boom extending steeply forward
+      const boomBase = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.86, 5.8), bodyMat);
+      boomBase.position.set(0, 3.65, -2.35);
+      boomBase.rotation.x = 0.54;
+      src.add(boomBase);
+      const boomInner = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.64, 2.95), darkMat);
+      boomInner.position.set(0, 5.28, -4.75);
+      boomInner.rotation.x = 0.54;
+      src.add(boomInner);
+      const boomNose = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.68, 0.45), amberMat);
+      boomNose.position.set(0, 5.95, -5.85);
+      boomNose.rotation.x = 0.54;
+      src.add(boomNose);
+
+      // Twin heavy chrome hydraulic lift rams
+      [-0.48, 0.48].forEach((px) => {
+        const ram = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.12, 2.9, 6), chromeMat);
+        ram.position.set(px, 2.55, -1.65);
+        ram.rotation.x = 0.42;
+        src.add(ram);
+      });
+
+      // Dual crane hoist cables + massive yellow-black hook block
+      [-0.12, 0.12].forEach((cx) => {
+        const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 2.8, 5), darkMat);
+        cable.position.set(cx, 4.48, -5.88);
+        src.add(cable);
+      });
+      const hookBlock = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.62, 0.42), amberMat);
+      hookBlock.position.set(0, 2.94, -5.88);
+      src.add(hookBlock);
+      const hookMetal = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.34, 0.2), darkMat);
+      hookMetal.position.set(0, 2.5, -5.88);
+      src.add(hookMetal);
+
+      // Warning beacon + headlights + taillights
+      const beacon = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 0.22, 8), amberMat);
+      beacon.position.set(0, 3.18, 0.42);
+      src.add(beacon);
+      [-0.86, 0.86].forEach((hx) => {
+        const hl = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.18, 0.08), headMat);
+        hl.position.set(hx, 1.18, -2.68);
+        src.add(hl);
+        const tl = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.18, 0.08), tailMat);
+        tl.position.set(hx, 1.2, 3.66);
+        src.add(tl);
+      });
+    }
+
     // Soft radial headlight ground pool for night driving (zero hard edges!)
-    const poolW = kind === 'bike' ? 2.4 : kind === 'car' || kind === 'police' ? 4.4 : 5.4;
-    const poolL = kind === 'bike' ? 7.2 : kind === 'car' || kind === 'police' ? 10.2 : 12.2;
+    const poolW = kind === 'bike' ? 2.4 : kind === 'car' || kind === 'police' ? 4.4 : 5.6;
+    const poolL = kind === 'bike' ? 7.2 : kind === 'car' || kind === 'police' ? 10.2 : 12.6;
     const poolZ =
-      kind === 'bike' ? -4.2 : kind === 'bus' ? -9.6 : kind === 'truck' ? -8.4 : -6.6;
+      kind === 'bike'
+        ? -4.2
+        : kind === 'bus'
+        ? -9.6
+        : kind === 'truck' || kind === 'farana'
+        ? -8.6
+        : kind === 'hydra'
+        ? -7.6
+        : -6.6;
     const vPool = new THREE.Mesh(new THREE.PlaneGeometry(poolW, poolL), mats.headPoolMat);
     vPool.rotation.x = -Math.PI / 2;
     vPool.position.set(0, 0.052, poolZ);
@@ -2631,39 +2831,294 @@ export function buildCityWorld(textures: ProceduralTextureSet): BuiltCityWorld {
     }
   }
 
-  // Instanced roadside & park trees (2 draw calls total for crisp mobile speed!)
-  const trees = getTreePlacements();
-  const trunkGeo = new THREE.CylinderGeometry(0.24, 0.36, 2.8, 7);
-  trunkGeo.translate(0, 1.4, 0);
-  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x6b4f35, roughness: 0.94 });
-  const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, trees.length);
-  trunks.castShadow = true;
-  trunks.receiveShadow = true;
+  // ── LUSH REALISTIC BROADLEAF TREES & ROLLING SUNLIT MEADOW HILLS ───────
+  // Helper: normalize non-indexed geometries for clean mergeGeometries()
+  const normGeo = (g: THREE.BufferGeometry): THREE.BufferGeometry => {
+    const out = g.index ? g.toNonIndexed() : g.clone();
+    if (!out.getAttribute('normal')) out.computeVertexNormals();
+    if (!out.getAttribute('uv')) {
+      const cnt = out.getAttribute('position').count;
+      out.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(cnt * 2), 2));
+    }
+    return out;
+  };
 
-  const crownGeo = new THREE.DodecahedronGeometry(2.15, 0);
-  crownGeo.translate(0, 4.1, 0);
-  const crownMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82 });
-  const crowns = new THREE.InstancedMesh(crownGeo, crownMat, trees.length);
-  crowns.castShadow = true;
+  // Build forked natural bark trunk geometry (main curved stem + 3 spreading limbs)
+  const buildForkedTrunkGeo = (height: number, baseR: number, spread: number): THREE.BufferGeometry => {
+    const parts: THREE.BufferGeometry[] = [];
+    const main = new THREE.CylinderGeometry(baseR * 0.56, baseR, height, 7);
+    main.translate(0, height * 0.5, 0);
+    parts.push(normGeo(main));
+    main.dispose();
+    for (let k = 0; k < 3; k++) {
+      const ang = (k / 3) * Math.PI * 2 + 0.4;
+      const limbLen = height * 0.58;
+      const limb = new THREE.CylinderGeometry(baseR * 0.2, baseR * 0.38, limbLen, 5);
+      limb.translate(0, limbLen * 0.5, 0);
+      limb.rotateZ(0.46 + spread * 0.22);
+      limb.rotateY(ang);
+      limb.translate(0, height * 0.72, 0);
+      parts.push(normGeo(limb));
+      limb.dispose();
+    }
+    const merged = mergeGeometries(parts, false);
+    parts.forEach((p) => p.dispose());
+    return merged!;
+  };
+
+  // Build lush feathery broadleaf canopy from angled intersecting leaf-cluster alpha cards
+  const buildLeafyCrownGeo = (
+    centerY: number,
+    radX: number,
+    radY: number,
+    cardSize: number,
+    cardCount: number,
+    seedInit: number
+  ): THREE.BufferGeometry => {
+    let seed = seedInit;
+    const rand = () => {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    };
+    const cards: THREE.BufferGeometry[] = [];
+    const base = new THREE.PlaneGeometry(cardSize, cardSize);
+    const euler = new THREE.Euler();
+    const quat = new THREE.Quaternion();
+    const mat4 = new THREE.Matrix4();
+    const pos = new THREE.Vector3();
+    const scl = new THREE.Vector3();
+
+    for (let cIdx = 0; cIdx < cardCount; cIdx++) {
+      const card = normGeo(base);
+      const golden = Math.acos(1 - 2 * ((cIdx + 0.5) / cardCount));
+      const theta = Math.PI * (1 + Math.sqrt(5)) * cIdx + rand() * 0.4;
+      const rFrac = 0.28 + 0.68 * rand();
+      pos.set(
+        Math.sin(golden) * Math.cos(theta) * radX * rFrac,
+        centerY + Math.cos(golden) * radY * rFrac,
+        Math.sin(golden) * Math.sin(theta) * radX * rFrac
+      );
+      // Tilt cards outward and skyward for soft billowing layered silhouette from every angle
+      euler.set((rand() - 0.5) * 1.15, theta + rand() * Math.PI, (rand() - 0.5) * 0.9);
+      quat.setFromEuler(euler);
+      const s = 0.78 + rand() * 0.46;
+      scl.set(s, s, 1);
+      mat4.compose(pos, quat, scl);
+      card.applyMatrix4(mat4);
+      cards.push(card);
+    }
+    base.dispose();
+    const merged = mergeGeometries(cards, false);
+    cards.forEach((p) => p.dispose());
+    return merged!;
+  };
+
+  // Sculpted gentle rolling meadow hills surrounding the outer perimeter (leaving river channel open!)
+  const sampleHillHeight = (x: number, z: number): number => {
+    const dx = Math.max(0, Math.abs(x) - (WORLD_BOUND_X + 24));
+    const dz = Math.max(0, Math.abs(z) - (WORLD_BOUND_Z + 38));
+    const edgeDist = Math.hypot(dx, dz);
+    if (edgeDist <= 0.1) return 0;
+    const ramp = Math.min(1, edgeDist / 135);
+    const smoothRamp = ramp * ramp * (3 - 2 * ramp);
+    const riverDist = Math.abs(z - RIVER_Z);
+    const riverCut = riverDist < 48 ? Math.max(0, (riverDist - 24) / 24) : 1;
+    const waves =
+      26 +
+      Math.sin(x * 0.0095 + z * 0.006) * 16 +
+      Math.cos(z * 0.0085 - x * 0.005) * 14 +
+      Math.sin((x + z) * 0.017) * 6;
+    return Math.max(0, waves * smoothRamp * riverCut);
+  };
+
+  const hillSegX = 56;
+  const hillSegZ = 72;
+  const hillGeo = new THREE.PlaneGeometry(1950, 2750, hillSegX, hillSegZ);
+  hillGeo.rotateX(-Math.PI / 2);
+  const hPos = hillGeo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < hPos.count; i++) {
+    const vx = hPos.getX(i);
+    const vz = hPos.getZ(i);
+    const vy = sampleHillHeight(vx, vz);
+    hPos.setY(i, vy > 0.05 ? vy : -0.45); // tuck gently beneath city ground slab
+  }
+  hillGeo.computeVertexNormals();
+  const hillMat = new THREE.MeshStandardMaterial({
+    map: textures.grass,
+    color: 0xbfe392,
+    roughness: 0.94,
+    metalness: 0.0,
+  });
+  const hillMesh = new THREE.Mesh(hillGeo, hillMat);
+  hillMesh.receiveShadow = false;
+  hillMesh.castShadow = false;
+  cityGroup.add(hillMesh);
+
+  // Collect city roadside/park trees + rolling hillside forest groves
+  interface RichTreeItem {
+    x: number;
+    y: number;
+    z: number;
+    scale: number;
+    variant: 'tall' | 'wide';
+    rotY: number;
+    tint: number;
+  }
+  const tallPalette = [0xaed957, 0x9ccf4c, 0xc0e364, 0x8cc244, 0xbad95d];
+  const widePalette = [0x4c9e3f, 0x3b8637, 0x62b046, 0x2f7531, 0x56a340];
+
+  const tallTrees: RichTreeItem[] = [];
+  const wideTrees: RichTreeItem[] = [];
+
+  const cityTrees = getTreePlacements();
+  cityTrees.forEach((t, i) => {
+    const variant: 'tall' | 'wide' = i % 3 === 0 ? 'tall' : 'wide';
+    const item: RichTreeItem = {
+      x: t.x,
+      y: 0,
+      z: t.z,
+      scale: t.scale * (variant === 'tall' ? 1.05 : 1.0),
+      variant,
+      rotY: (i * 2.13) % (Math.PI * 2),
+      tint:
+        variant === 'tall'
+          ? tallPalette[i % tallPalette.length]
+          : widePalette[i % widePalette.length],
+    };
+    if (variant === 'tall') tallTrees.push(item);
+    else wideTrees.push(item);
+  });
+
+  // Scatter lush forested groves across the surrounding rolling sunlit hills
+  let hSeed = 9007;
+  const hRand = () => {
+    hSeed = (hSeed * 16807) % 2147483647;
+    return (hSeed - 1) / 2147483646;
+  };
+  for (let i = 0; i < 230; i++) {
+    const band = i % 4;
+    let hx = 0;
+    let hz = 0;
+    if (band === 0) {
+      hx = WORLD_BOUND_X + 58 + hRand() * 290;
+      hz = (hRand() - 0.5) * 1850;
+    } else if (band === 1) {
+      hx = -(WORLD_BOUND_X + 58 + hRand() * 290);
+      hz = (hRand() - 0.5) * 1850;
+    } else if (band === 2) {
+      hx = (hRand() - 0.5) * 980;
+      hz = -(WORLD_BOUND_Z + 70 + hRand() * 240);
+    } else {
+      hx = (hRand() - 0.5) * 980;
+      hz = WORLD_BOUND_Z + 70 + hRand() * 240;
+    }
+    if (Math.abs(hz - RIVER_Z) < 42) continue;
+    const hy = sampleHillHeight(hx, hz);
+    if (hy < 1.2) continue;
+    const variant: 'tall' | 'wide' = hRand() > 0.48 ? 'tall' : 'wide';
+    const item: RichTreeItem = {
+      x: hx,
+      y: hy - 0.35,
+      z: hz,
+      scale: 1.5 + hRand() * 1.35,
+      variant,
+      rotY: hRand() * Math.PI * 2,
+      tint:
+        variant === 'tall'
+          ? tallPalette[Math.floor(hRand() * tallPalette.length)]
+          : widePalette[Math.floor(hRand() * widePalette.length)],
+    };
+    if (variant === 'tall') tallTrees.push(item);
+    else wideTrees.push(item);
+  }
+
+  const barkMat = new THREE.MeshStandardMaterial({ color: 0x5c422c, roughness: 0.94 });
+  const leafMat = new THREE.MeshStandardMaterial({
+    map: textures.leafCluster,
+    color: 0xffffff,
+    alphaTest: 0.4,
+    side: THREE.DoubleSide,
+    roughness: 0.84,
+    metalness: 0.0,
+  });
 
   const dummy = new THREE.Object3D();
-  const leafPalette = [0x2f7d32, 0x3b8c3b, 0x4b9944, 0x266b2d];
   const colorTmp = new THREE.Color();
 
-  trees.forEach((t, i) => {
-    dummy.position.set(t.x, 0, t.z);
-    dummy.rotation.set(0, (i * 1.7) % (Math.PI * 2), 0);
-    dummy.scale.setScalar(t.scale);
-    dummy.updateMatrix();
-    trunks.setMatrixAt(i, dummy.matrix);
-    crowns.setMatrixAt(i, dummy.matrix);
-    colorTmp.setHex(leafPalette[i % leafPalette.length]);
-    crowns.setColorAt(i, colorTmp);
-  });
-  trunks.computeBoundingSphere();
-  crowns.computeBoundingSphere();
-  cityGroup.add(trunks);
-  cityGroup.add(crowns);
+  // Variant 1: Tall sunlit poplar/lime-green leafy trees
+  if (tallTrees.length > 0) {
+    const tTrunkGeo = buildForkedTrunkGeo(3.6, 0.34, 0.3);
+    const tCrownGeo = buildLeafyCrownGeo(5.6, 2.35, 3.6, 3.2, 22, 101);
+    const tTrunks = new THREE.InstancedMesh(tTrunkGeo, barkMat, tallTrees.length);
+    const tCrowns = new THREE.InstancedMesh(tCrownGeo, leafMat, tallTrees.length);
+    tTrunks.castShadow = false;
+    tTrunks.receiveShadow = true;
+    tCrowns.castShadow = false;
+    tCrowns.receiveShadow = false;
+    tallTrees.forEach((t, i) => {
+      dummy.position.set(t.x, t.y, t.z);
+      dummy.rotation.set(0, t.rotY, 0);
+      dummy.scale.setScalar(t.scale);
+      dummy.updateMatrix();
+      tTrunks.setMatrixAt(i, dummy.matrix);
+      tCrowns.setMatrixAt(i, dummy.matrix);
+      colorTmp.setHex(t.tint);
+      tCrowns.setColorAt(i, colorTmp);
+    });
+    tTrunks.computeBoundingSphere();
+    tCrowns.computeBoundingSphere();
+    cityGroup.add(tTrunks);
+    cityGroup.add(tCrowns);
+  }
+
+  // Variant 2: Wide billowing emerald/forest shade dome trees
+  if (wideTrees.length > 0) {
+    const wTrunkGeo = buildForkedTrunkGeo(2.8, 0.42, 0.95);
+    const wCrownGeo = buildLeafyCrownGeo(4.4, 3.55, 2.25, 3.5, 24, 202);
+    const wTrunks = new THREE.InstancedMesh(wTrunkGeo, barkMat, wideTrees.length);
+    const wCrowns = new THREE.InstancedMesh(wCrownGeo, leafMat, wideTrees.length);
+    wTrunks.castShadow = false;
+    wTrunks.receiveShadow = true;
+    wCrowns.castShadow = false;
+    wCrowns.receiveShadow = false;
+    wideTrees.forEach((t, i) => {
+      dummy.position.set(t.x, t.y, t.z);
+      dummy.rotation.set(0, t.rotY, 0);
+      dummy.scale.setScalar(t.scale);
+      dummy.updateMatrix();
+      wTrunks.setMatrixAt(i, dummy.matrix);
+      wCrowns.setMatrixAt(i, dummy.matrix);
+      colorTmp.setHex(t.tint);
+      wCrowns.setColorAt(i, colorTmp);
+    });
+    wTrunks.computeBoundingSphere();
+    wCrowns.computeBoundingSphere();
+    cityGroup.add(wTrunks);
+    cityGroup.add(wCrowns);
+  }
+
+  // Soft dark ground contact shadow discs under all city trees (1 draw call, zero shadow-map stall!)
+  if (cityTrees.length > 0) {
+    const treeAoGeo = new THREE.PlaneGeometry(7.2, 7.2);
+    treeAoGeo.rotateX(-Math.PI / 2);
+    const treeAoMat = new THREE.MeshBasicMaterial({
+      map: textures.contactShadow,
+      transparent: true,
+      opacity: 0.46,
+      depthWrite: false,
+    });
+    const treeAos = new THREE.InstancedMesh(treeAoGeo, treeAoMat, cityTrees.length);
+    cityTrees.forEach((t, i) => {
+      dummy.position.set(t.x + 0.6, 0.04, t.z + 0.5);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.setScalar(t.scale);
+      dummy.updateMatrix();
+      treeAos.setMatrixAt(i, dummy.matrix);
+    });
+    treeAos.computeBoundingSphere();
+    cityGroup.add(treeAos);
+  }
+
 
   // Standard Road Blocks, Striped Concrete Jersey Side Barricades & Steel Guardrails (instanced for speed!)
   const rwMat = new THREE.MeshStandardMaterial({ map: textures.barrierRedWhite, roughness: 0.78, metalness: 0.06 });
