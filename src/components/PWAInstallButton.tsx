@@ -93,18 +93,18 @@ export const PWAInstallButton: React.FC = () => {
         {showIOSGuide && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4">
             <div className="w-full max-w-sm rounded-2xl bg-slate-900 border border-white/15 p-5 shadow-2xl text-white">
-              <h3 className="font-display text-lg font-bold">iPhone / iPad-এ ইনস্টল করুন</h3>
+              <h3 className="font-display text-lg font-bold">Install on iPhone / iPad</h3>
               <p className="mt-2 text-sm text-slate-300 leading-relaxed">
-                ১. Safari-এর নিচে <strong>Share</strong> বাটনে ট্যাপ করুন।
+                1. Tap the <strong>Share</strong> button at the bottom of Safari.
                 <br />
-                ২. নিচে স্ক্রল করে <strong>Add to Home Screen</strong> নির্বাচন করুন।
+                2. Scroll down and select <strong>Add to Home Screen</strong>.
               </p>
               <button
                 type="button"
                 onClick={() => setShowIOSGuide(false)}
                 className="mt-4 w-full h-10 rounded-xl bg-red-600 hover:bg-red-500 font-semibold text-sm cursor-pointer"
               >
-                ঠিক আছে
+                Got it
               </button>
             </div>
           </div>

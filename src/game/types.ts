@@ -122,7 +122,7 @@ export const LEVELS: LevelDefinition[] = [
     timeLimitSec: 240,
     baseReward: 350,
     trafficDensity: 'light',
-    startPos: { x: 143.8, z: 390, yaw: 0 }, // Long straight northbound run on East Highway (x=140)
+    startPos: { x: 153.5, z: 426, yaw: 0 }, // Ambulance 101 & Taxi Stand launch bay (East Highway South)
     patientPos: { x: -24, z: -12 }, // Central Boulevard roadside bay
     hospitalDropPos: { x: 158, z: -340 }, // City Hospital Emergency Bay (East Highway north)
     availableNow: true,
@@ -137,7 +137,7 @@ export const LEVELS: LevelDefinition[] = [
     timeLimitSec: 230,
     baseReward: 400,
     trafficDensity: 'light',
-    startPos: { x: 143.8, z: 390, yaw: 0 },
+    startPos: { x: 153.5, z: 426, yaw: 0 },
     patientPos: { x: -136.2, z: 120 },
     hospitalDropPos: { x: 158, z: -340 },
     availableNow: false,
@@ -152,7 +152,7 @@ export const LEVELS: LevelDefinition[] = [
     timeLimitSec: 220,
     baseReward: 450,
     trafficDensity: 'light',
-    startPos: { x: 143.8, z: 390, yaw: 0 },
+    startPos: { x: 153.5, z: 426, yaw: 0 },
     patientPos: { x: -136.2, z: -160 },
     hospitalDropPos: { x: 158, z: -340 },
     availableNow: false,
@@ -167,7 +167,7 @@ export const LEVELS: LevelDefinition[] = [
     timeLimitSec: 210,
     baseReward: 500,
     trafficDensity: 'light',
-    startPos: { x: 143.8, z: 390, yaw: 0 },
+    startPos: { x: 153.5, z: 426, yaw: 0 },
     patientPos: { x: -40, z: -268 },
     hospitalDropPos: { x: 158, z: -340 },
     availableNow: false,
@@ -182,7 +182,7 @@ export const LEVELS: LevelDefinition[] = [
     timeLimitSec: 200,
     baseReward: 600,
     trafficDensity: 'light',
-    startPos: { x: 143.8, z: 450, yaw: 0 },
+    startPos: { x: 153.5, z: 426, yaw: 0 },
     patientPos: { x: -136.2, z: -410 },
     hospitalDropPos: { x: 158, z: -340 },
     availableNow: false,
@@ -198,7 +198,7 @@ export const LEVELS: LevelDefinition[] = [
     timeLimitSec: Math.max(180, 240 - idx * 12),
     baseReward: 600 + idx * 100,
     trafficDensity: 'heavy',
-    startPos: { x: 143.8, z: 390, yaw: 0 },
+    startPos: { x: 153.5, z: 426, yaw: 0 },
     patientPos: { x: -24, z: -12 },
     hospitalDropPos: { x: 158, z: -340 },
     availableNow: false,
@@ -265,6 +265,7 @@ export interface MissionResult {
   redLightsRun: number;
   baseReward: number;
   speedBonus: number;
+  speedTier?: string;
   safeBonus: number;
   penalties: number;
   totalCoinsEarned: number;

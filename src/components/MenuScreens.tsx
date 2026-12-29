@@ -51,16 +51,16 @@ export function MainMenu({
         <div className="px-3.5 py-2.5 rounded-2xl bg-slate-950/84 border border-white/15 flex items-center gap-3.5 pointer-events-auto shadow-xl">
           <img
             src="/ambulance-101-icon.jpg"
-            alt="অ্যাম্বুলেন্স ১০১"
+            alt="Ambulance 101"
             referrerPolicy="no-referrer"
             className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl object-cover border border-red-400/50 shadow-md shrink-0"
           />
           <div>
             <div className="text-[11px] font-semibold text-red-400 tracking-wide">
-              Ambulance 101 · Emergency Rescue
+              Emergency Rescue Simulator
             </div>
             <h1 className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-white leading-tight mt-0.5">
-              অ্যাম্বুলেন্স ১০১
+              Ambulance 101
             </h1>
           </div>
         </div>
@@ -574,7 +574,7 @@ export function MissionResultScreen({ result, onReplay, onMenu }: ResultScreenPr
           </div>
           <div>
             <div className="text-xs text-slate-400">
-              অ্যাম্বুলেন্স ১০১ · Stage {result.stage} · Level {result.level}
+              Ambulance 101 · Stage {result.stage} · Level {result.level}
             </div>
             <h2 className="font-display text-2xl font-bold text-white leading-none">
               {isWin ? 'Mission Complete' : result.failReason === 'accident' ? 'Game Over' : 'Mission Failed'}
@@ -585,7 +585,7 @@ export function MissionResultScreen({ result, onReplay, onMenu }: ResultScreenPr
         {!isWin && (
           <p className="text-sm text-red-200 mb-3">
             {result.failReason === 'accident'
-              ? 'অ্যাক্সিডেন্ট হয়েছে! সাবধানে চালিয়ে আবার চেষ্টা করুন।'
+              ? 'Accident! Drive carefully and try again.'
               : result.failReason === 'time_up'
               ? 'Time ran out before reaching the hospital bay.'
               : 'Patient health dropped to zero due to collisions or red light penalties.'}
@@ -613,9 +613,16 @@ export function MissionResultScreen({ result, onReplay, onMenu }: ResultScreenPr
                 <span className="text-slate-300">Base Reward</span>
                 <span className="text-amber-300 font-semibold">+{result.baseReward}</span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-slate-300">Speed Bonus</span>
-                <span className="text-emerald-300 font-semibold">+{result.speedBonus}</span>
+              <div className="flex items-center justify-between">
+                <span className="text-slate-300 flex items-center gap-1.5">
+                  Speed Bonus
+                  {result.speedTier && (
+                    <span className="text-[11px] font-bold text-emerald-300 bg-emerald-500/15 border border-emerald-400/30 rounded px-1.5 py-0.5">
+                      {result.speedTier}
+                    </span>
+                  )}
+                </span>
+                <span className="text-emerald-300 font-bold">+{result.speedBonus}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-300">Safe Driving Bonus</span>

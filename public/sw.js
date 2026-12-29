@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ambulance-101-v1';
+const CACHE_NAME = 'ambulance-101-v2';
 const CORE_ASSETS = [
   '/',
   '/index.html',
@@ -46,23 +46,33 @@ self.addEventListener('fetch', (event) => {
 
   if (!isSameOrigin && !isGoogleFont) return;
 
-  // Network-first for HTML page navigations with offline fallback to cached shell
-  if (request.mode === 'navigate') {
+  // Network-first for HTML, JS, CSS, and manifest/JSON so UI updates always appear immediately
+  const isCodeOrConfig =
+    request.mode === 'navigate' ||
+    /\.(?:js|mjs|css|json|html)$/i.test(url.pathname) ||
+    url.pathname === '/';
+
+  if (isCodeOrConfig) {
     event.respondWith(
       fetch(request)
         .then((response) => {
           if (response && response.ok) {
             const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put('/index.html', copy));
+            const cacheKey = request.mode === 'navigate' ? '/index.html' : request;
+            caches.open(CACHE_NAME).then((cache) => cache.put(cacheKey, copy));
           }
           return response;
         })
-        .catch(() => caches.match('/index.html').then((cached) => cached || caches.match('/')))
+        .catch(() =>
+          caches
+            .match(request.mode === 'navigate' ? '/index.html' : request)
+            .then((cached) => cached || (request.mode === 'navigate' ? caches.match('/') : undefined))
+        )
     );
     return;
   }
 
-  // Cache-first with background refresh for static assets & fonts
+  // Cache-first with background refresh for static images & fonts
   event.respondWith(
     caches.match(request).then((cached) => {
       const networkFetch = fetch(request)

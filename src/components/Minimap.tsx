@@ -15,6 +15,7 @@ import {
   ROAD_WIDTH,
   ROAD_X_LINES,
   ROAD_Z_LINES,
+  TAXI_STAND,
   UTURN_Z_LIST,
   getRoadStyle,
 } from '../game/cityLayout';
@@ -76,14 +77,24 @@ export function Minimap({ hud }: MinimapProps) {
       ctx.fillRect(wx(-ROAD_EXTENT_X), wz(rz) - rw / 2, ROAD_EXTENT_X * 2 * scale, rw);
     }
 
-    // Curved J-turn slip ramps
-    ctx.strokeStyle = '#475569';
-    ctx.lineWidth = Math.max(2, 8 * scale);
+    // Sweeping curved C-turn & J-turn bypass roads
     for (const jt of JTURN_RAMPS) {
-      const midZ = (jt.zStart + jt.zEnd) / 2;
+      const isWideC = Math.abs(jt.zEnd - jt.zStart) >= 180;
+      const cpX = wx(jt.outX);
+      const y1 = wz(jt.zStart + (jt.zEnd - jt.zStart) * 0.12);
+      const y2 = wz(jt.zEnd - (jt.zEnd - jt.zStart) * 0.12);
+      ctx.strokeStyle = isWideC ? '#64748b' : '#475569';
+      ctx.lineWidth = Math.max(2.4, (isWideC ? 12 : 9) * scale);
       ctx.beginPath();
       ctx.moveTo(wx(jt.x + jt.side * 4), wz(jt.zStart));
-      ctx.quadraticCurveTo(wx(jt.outX), wz(midZ), wx(jt.x + jt.side * 4), wz(jt.zEnd));
+      ctx.bezierCurveTo(cpX, y1, cpX, y2, wx(jt.x + jt.side * 4), wz(jt.zEnd));
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(250,204,21,0.5)';
+      ctx.lineWidth = 0.8;
+      ctx.beginPath();
+      ctx.moveTo(wx(jt.x + jt.side * 4), wz(jt.zStart));
+      ctx.bezierCurveTo(cpX, y1, cpX, y2, wx(jt.x + jt.side * 4), wz(jt.zEnd));
       ctx.stroke();
     }
 
@@ -184,6 +195,22 @@ export function Minimap({ hud }: MinimapProps) {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText('H', hx, hz);
+    }
+
+    // Taxi & Ambulance Stand S badge
+    const stx = wx(TAXI_STAND.x);
+    const stz = wz(TAXI_STAND.z);
+    if (Math.abs(stx) < half + 8 && Math.abs(stz) < half + 8) {
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(stx - 5.5, stz - 5.5, 11, 11);
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(stx - 5.5, stz - 5.5, 11, 11);
+      ctx.fillStyle = '#0f172a';
+      ctx.font = 'bold 8px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('S', stx, stz + 0.5);
     }
 
     // Diesel Petrol Pump badges ('P' in bright emerald)

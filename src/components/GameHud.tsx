@@ -174,7 +174,7 @@ export function GameHud({
                   }`}
                 >
                   <Fuel className="w-3 h-3" />
-                  ডিজেল
+                  Diesel
                 </span>
                 <span className="font-display tabular-nums font-bold text-white whitespace-nowrap">
                   {fuelPctRounded}% · {formatTimer(hud.fuelTimeLeftSec)}
@@ -333,11 +333,11 @@ export function GameHud({
           <div className="pointer-events-auto flex flex-col items-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-950/94 border-2 border-emerald-400/80 shadow-[0_8px_28px_rgba(16,185,129,0.35)]">
             <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-300">
               <Fuel className="w-4 h-4" />
-              <span>{hud.fuelStationName ?? 'পেট্রোল পাম্প'} · ডিজেল {fuelPctRounded}%</span>
+              <span>{hud.fuelStationName ?? 'Petrol Pump'} · Diesel {fuelPctRounded}%</span>
             </div>
             {hud.fuelPct >= 98 ? (
               <div className="px-3 py-1 rounded-lg bg-emerald-900/70 border border-emerald-400/50 text-xs font-bold text-emerald-100">
-                ডিজেল ফুল আছে (100%)
+                Tank Full (100%)
               </div>
             ) : (
               <button
@@ -348,10 +348,10 @@ export function GameHud({
                 <Fuel className="w-4 h-4" />
                 <span>
                   {totalCoins >= hud.refuelCostCoins
-                    ? `ডিজেল ফুল করুন (${hud.refuelCostCoins} টোকেন)`
+                    ? `Fill Diesel (${hud.refuelCostCoins} coins)`
                     : totalCoins >= 5
-                    ? `ডিজেল ভরুন (${totalCoins} টোকেন)`
-                    : `টোকেন কম (${hud.refuelCostCoins} লাগবে)`}
+                    ? `Add Diesel (${totalCoins} coins)`
+                    : `Need ${hud.refuelCostCoins} coins`}
                 </span>
               </button>
             )}
@@ -363,14 +363,14 @@ export function GameHud({
           <div className="pointer-events-auto flex flex-col items-center gap-1.5 px-4 py-2.5 rounded-xl bg-red-950/95 border-2 border-red-400 shadow-[0_8px_24px_rgba(239,68,68,0.45)]">
             <div className="text-xs font-bold text-red-100 flex items-center gap-1.5">
               <Fuel className="w-4 h-4 text-red-300" />
-              <span>ডিজেল শেষ! ইঞ্জিন বন্ধ</span>
+              <span>Out of Diesel! Engine Stopped</span>
             </div>
             <button
               type="button"
               onClick={onEmergencyRefill}
               className="px-4 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 active:scale-95 text-slate-950 text-xs font-bold shadow cursor-pointer transition"
             >
-              জরুরি ডিজেল নিন (40% · {Math.min(totalCoins, 50)} টোকেন)
+              Emergency Diesel (40% · {Math.min(totalCoins, 50)} coins)
             </button>
           </div>
         )}
@@ -379,7 +379,7 @@ export function GameHud({
         {!hud.inFuelStation && hud.fuelPct > 0.1 && hud.fuelPct < 25 && (
           <div className="px-3 py-1 rounded-lg bg-amber-950/92 border border-amber-400/70 text-[11px] font-bold text-amber-200 flex items-center gap-1.5 shadow">
             <Fuel className="w-3.5 h-3.5 text-amber-400" />
-            <span>কাছের পেট্রোল পাম্প · {hud.nearestFuelDistM}m</span>
+            <span>Nearest Petrol Pump · {hud.nearestFuelDistM}m</span>
           </div>
         )}
       </div>

@@ -9,7 +9,7 @@
  */
 
 export const ROAD_X_LINES = [-140, 140] as const; // North-South long highways
-export const ROAD_Z_LINES = [-625, -260, 0, 260, 490] as const; // 5 East-West expressways & cross avenues
+export const ROAD_Z_LINES = [-740, -625, -260, 0, 260, 490, 720] as const; // 7 East-West expressways & ring avenues
 export const ROAD_LINES = ROAD_X_LINES; // legacy alias
 
 export const RAIL_TRACK_Z = -148; // East-West express railway crossing BOTH highways!
@@ -53,7 +53,7 @@ export function getRoadStyle(axis: 'x' | 'z', coord: number): RoadSurfaceStyle {
   }
   // East-West avenues & outer ring expressways — each road has its own look!
   if (coord === 0) return 'city_boulevard';
-  if (coord === -625 || coord === 490) return 'ring_tarmac';
+  if (coord === -740 || coord === -625 || coord === 490 || coord === 720) return 'ring_tarmac';
   return 'urban_asphalt';
 }
 
@@ -85,12 +85,20 @@ export interface JTurnRampSpec {
   side: 1 | -1;
 }
 
-// Sweeping curved J-turn turnaround & bypass loops along the highways
+// Sweeping curved C-turn & J-turn turnaround bypass loops along the highways
 export const JTURN_RAMPS: JTurnRampSpec[] = [
+  // Existing outer corner turnaround loops
   { id: 'jt_se', x: 140, zStart: 470, zEnd: 590, outX: 222, side: 1 },
   { id: 'jt_sw', x: -140, zStart: 360, zEnd: 480, outX: -222, side: -1 },
   { id: 'jt_ne', x: 140, zStart: -660, zEnd: -545, outX: 222, side: 1 },
   { id: 'jt_nw', x: -140, zStart: -650, zEnd: -540, outX: -222, side: -1 },
+  // New wide sweeping C-shaped ring bypass curves connecting main avenues!
+  { id: 'ct_e_mid_n', x: 140, zStart: -260, zEnd: 0, outX: 282, side: 1 },
+  { id: 'ct_w_mid_n', x: -140, zStart: -260, zEnd: 0, outX: -282, side: -1 },
+  { id: 'ct_e_mid_s', x: 140, zStart: 0, zEnd: 260, outX: 282, side: 1 },
+  { id: 'ct_w_mid_s', x: -140, zStart: 0, zEnd: 260, outX: -282, side: -1 },
+  { id: 'ct_e_far_s', x: 140, zStart: 605, zEnd: 720, outX: 274, side: 1 },
+  { id: 'ct_w_far_s', x: -140, zStart: 605, zEnd: 720, outX: -274, side: -1 },
 ];
 
 // Spacious central superblocks between the 2 N-S highways & 3 E-W avenues
@@ -152,12 +160,38 @@ export interface FuelStationSpec {
   radius: number;
 }
 
-// 3 spacious roadside Diesel Petrol Pumps with open highway pull-in bays
+// 4 spacious roadside Diesel Petrol Pumps (including one integrated right inside the Taxi Stand!)
 export const FUEL_STATIONS: FuelStationSpec[] = [
+  { id: 'fuel_stand', name: 'Stand Petrol Pump', x: 193, z: 426, side: 1, bayX: 187, bayZ: 426, radius: 10.5 },
   { id: 'fuel_se', name: 'East Hwy Pump', x: 162, z: 290, side: 1, bayX: 156, bayZ: 290, radius: 9.5 },
   { id: 'fuel_mid', name: 'Central Pump', x: 162, z: -44, side: 1, bayX: 156, bayZ: -44, radius: 9.5 },
   { id: 'fuel_west', name: 'West Hwy Pump', x: -162, z: -32, side: -1, bayX: -156, bayZ: -32, radius: 9.5 },
 ];
+
+// Main Ambulance 101 & Taxi Stand complex beside East Highway South
+// Features dedicated IN gate (south), OUT gate (north), dispatch office, 5 yellow taxis & integrated Diesel Pump!
+export const TAXI_STAND = {
+  id: 'stand_main',
+  name: 'Taxi & Ambulance Stand',
+  x: 177, // wide concrete apron center (spans x=148..206)
+  z: 426, // spans z=400..452
+  w: 58,
+  d: 52,
+  bayX: 153.5, // dedicated open Ambulance 101 launch bay
+  bayZ: 426,
+  inGateX: 153.5,
+  inGateZ: 448.5,
+  outGateX: 153.5,
+  outGateZ: 403.5,
+  canopyX: 168.5,
+  taxiSlots: [
+    { x: 167.8, z: 409, yaw: Math.PI / 2 },
+    { x: 167.8, z: 417.5, yaw: Math.PI / 2 },
+    { x: 167.8, z: 426, yaw: Math.PI / 2 },
+    { x: 167.8, z: 434.5, yaw: Math.PI / 2 },
+    { x: 167.8, z: 443, yaw: Math.PI / 2 },
+  ],
+} as const;
 
 export const INTERSECTIONS: IntersectionNode[] = [];
 ROAD_X_LINES.forEach((rx, ix) => {
@@ -240,7 +274,7 @@ export const BUILDINGS: BuildingPlacement[] = [
   { id: 'ow_6', kind: 'factory', x: -198, z: 196, w: 38, d: 48, h: 16, color: '#6e7680' },
   { id: 'ow_7', kind: 'office', x: -262, z: 340, w: 38, d: 58, h: 26, color: '#526071' },
   { id: 'ow_8', kind: 'factory', x: -262, z: 540, w: 38, d: 54, h: 15, color: '#788088' },
-  { id: 'ow_9', kind: 'skyscraper', x: -206, z: 675, w: 42, d: 52, h: 46, color: '#3e4c5e' },
+  { id: 'ow_9', kind: 'skyscraper', x: -206, z: 652, w: 42, d: 42, h: 46, color: '#3e4c5e' },
 
   { id: 'oe_0', kind: 'office', x: 256, z: -690, w: 38, d: 54, h: 32, color: '#475569' },
   { id: 'oe_2', kind: 'office', x: 198, z: -192, w: 36, d: 46, h: 34, color: '#475569' },
@@ -249,7 +283,7 @@ export const BUILDINGS: BuildingPlacement[] = [
   { id: 'oe_5', kind: 'office', x: 198, z: 196, w: 36, d: 46, h: 28, color: '#64748b' },
   { id: 'oe_6', kind: 'shop', x: 194, z: 335, w: 34, d: 48, h: 12, color: '#e5ddd0', awningColor: '#0284c7' },
   { id: 'oe_7', kind: 'office', x: 262, z: 430, w: 38, d: 56, h: 26, color: '#526071' },
-  { id: 'oe_8', kind: 'skyscraper', x: 204, z: 672, w: 40, d: 52, h: 44, color: '#334155' },
+  { id: 'oe_8', kind: 'skyscraper', x: 204, z: 652, w: 40, d: 42, h: 44, color: '#334155' },
 ];
 
 export const BUILDING_COLLIDERS: AABB[] = BUILDINGS.filter((b) => b.kind !== 'park').map((b) => ({
@@ -270,6 +304,8 @@ function isProtectedZone(x: number, z: number): boolean {
   for (const fs of FUEL_STATIONS) {
     if (Math.abs(x - fs.x) < 22 && Math.abs(z - fs.z) < 24) return true;
   }
+  // Taxi & Ambulance Stand complex + roadside IN/OUT slip lanes + integrated petrol pump stay completely open
+  if (x >= 140 && x <= 214 && z >= 386 && z <= 466) return true;
   return false;
 }
 
@@ -277,14 +313,73 @@ function isInRiver(z: number, pad = 4): boolean {
   return Math.abs(z - RIVER_Z) < RIVER_WIDTH / 2 + pad;
 }
 
-function isNearJTurn(x: number, z: number): boolean {
+// Precomputed exact sample points for every C-turn / J-turn curve so
+// barricades, trees, and streetlights never sit across curved slip roads.
+const JTURN_SAMPLES: Array<{ x: number; z: number; halfW: number }> = (() => {
+  const out: Array<{ x: number; z: number; halfW: number }> = [];
+  const catmull = (p0: number, p1: number, p2: number, p3: number, t: number) => {
+    const t2 = t * t;
+    const t3 = t2 * t;
+    return 0.5 * (
+      2 * p1 +
+      (-p0 + p2) * t +
+      (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 +
+      (-p0 + 3 * p1 - 3 * p2 + p3) * t3
+    );
+  };
   for (const jt of JTURN_RAMPS) {
-    if (z >= jt.zStart - 10 && z <= jt.zEnd + 10) {
-      if (jt.side === 1 && x > jt.x + 2 && x < jt.outX + 12) return true;
-      if (jt.side === -1 && x < jt.x - 2 && x > jt.outX - 12) return true;
+    const midZ = (jt.zStart + jt.zEnd) / 2;
+    const spanZ = jt.zEnd - jt.zStart;
+    const isWideC = Math.abs(spanZ) >= 180;
+    const halfW = isWideC ? 6.4 : 5.6;
+    const pts: Array<[number, number]> = [
+      [jt.x + jt.side * 6.5, jt.zStart],
+      [jt.outX * 0.72 + jt.x * 0.28, jt.zStart + spanZ * 0.16],
+      [jt.outX, midZ - spanZ * (isWideC ? 0.12 : 0)],
+      [jt.outX, midZ + spanZ * (isWideC ? 0.12 : 0)],
+      [jt.outX * 0.72 + jt.x * 0.28, jt.zEnd - spanZ * 0.16],
+      [jt.x + jt.side * 6.5, jt.zEnd],
+    ];
+    const subSegs = 8;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[Math.max(0, i - 1)];
+      const b = pts[i];
+      const c = pts[i + 1];
+      const d = pts[Math.min(pts.length - 1, i + 2)];
+      for (let s = 0; s <= subSegs; s++) {
+        const t = s / subSegs;
+        out.push({
+          x: catmull(a[0], b[0], c[0], d[0], t),
+          z: catmull(a[1], b[1], c[1], d[1], t),
+          halfW,
+        });
+      }
     }
   }
+  return out;
+})();
+
+function isNearJTurn(x: number, z: number, extraPad = 2.2): boolean {
+  for (let i = 0; i < JTURN_SAMPLES.length; i++) {
+    const s = JTURN_SAMPLES[i];
+    const r = s.halfW + extraPad;
+    const dx = x - s.x;
+    const dz = z - s.z;
+    if (dx * dx + dz * dz < r * r) return true;
+  }
   return false;
+}
+
+function isBarricadeClearOfJTurn(cx: number, cz: number, hw: number, hd: number): boolean {
+  // Exact AABB-vs-circle test so no barricade edge ever intersects a curved slip road
+  for (let i = 0; i < JTURN_SAMPLES.length; i++) {
+    const s = JTURN_SAMPLES[i];
+    const dx = Math.max(0, Math.abs(s.x - cx) - hw);
+    const dz = Math.max(0, Math.abs(s.z - cz) - hd);
+    const r = s.halfW + 3.4;
+    if (dx * dx + dz * dz < r * r) return false;
+  }
+  return true;
 }
 
 // Roadside trees lining the long 1.64 km highways, riverbanks & central parks
@@ -423,7 +518,7 @@ export const ROAD_BLOCKERS: RoadBlockerSpec[] = [
   { x: 133.9, z: -68, w: 3.1, d: 1.0, rotY: 0 },
   { x: 133.9, z: -76, w: 3.1, d: 1.0, rotY: 0 },
   { x: 146.1, z: -210, w: 3.1, d: 1.0, rotY: 0 },
-  { x: 146.1, z: 430, w: 3.1, d: 1.0, rotY: 0 },
+  { x: 146.1, z: 540, w: 3.1, d: 1.0, rotY: 0 },
   { x: 133.9, z: 615, w: 3.1, d: 1.0, rotY: 0 },
   { x: 146.1, z: -595, w: 3.1, d: 1.0, rotY: 0 },
   // West Highway road blockers
@@ -518,12 +613,12 @@ export const ROAD_BARRICADES: RoadBarricadeSpec[] = (() => {
       const leftX = rx - sideOffset;
       const rightX = rx + sideOffset;
       const k = Math.abs(Math.round(z / 20));
-      if (!isProtectedZone(leftX, z) && !isNearJTurn(leftX, z)) {
+      if (!isProtectedZone(leftX, z) && isBarricadeClearOfJTurn(leftX, z, 0.31, 5.75)) {
         const style: BarricadeStyle =
           (rIdx + k) % 4 === 0 ? 'jersey_rw' : k % 2 === 0 ? 'guardrail' : 'jersey_yb';
         list.push({ x: leftX, z, w: 0.62, d: 11.5, h: style === 'guardrail' ? 0.92 : 0.96, axis: 'z', style });
       }
-      if (!isProtectedZone(rightX, z) && !isNearJTurn(rightX, z)) {
+      if (!isProtectedZone(rightX, z) && isBarricadeClearOfJTurn(rightX, z, 0.31, 5.75)) {
         const style: BarricadeStyle =
           (rIdx + k) % 4 === 1 ? 'jersey_rw' : k % 2 === 1 ? 'guardrail' : 'jersey_yb';
         list.push({ x: rightX, z, w: 0.62, d: 11.5, h: style === 'guardrail' ? 0.92 : 0.96, axis: 'z', style });
@@ -544,18 +639,18 @@ export const ROAD_BARRICADES: RoadBarricadeSpec[] = (() => {
       const topZ = rz - sideOffset;
       const botZ = rz + sideOffset;
       const k = Math.abs(Math.round(x / 22));
-      if (!isProtectedZone(x, topZ)) {
+      if (!isProtectedZone(x, topZ) && isBarricadeClearOfJTurn(x, topZ, 5.5, 0.31)) {
         const style: BarricadeStyle =
           (rIdx + k) % 3 === 0 ? 'jersey_yb' : k % 2 === 0 ? 'guardrail' : 'jersey_rw';
         list.push({ x, z: topZ, w: 11.0, d: 0.62, h: style === 'guardrail' ? 0.92 : 0.96, axis: 'x', style });
       }
-      if (!isProtectedZone(x, botZ)) {
+      if (!isProtectedZone(x, botZ) && isBarricadeClearOfJTurn(x, botZ, 5.5, 0.31)) {
         const style: BarricadeStyle =
           (rIdx + k) % 3 === 1 ? 'jersey_rw' : k % 2 === 1 ? 'guardrail' : 'jersey_yb';
         list.push({ x, z: botZ, w: 11.0, d: 0.62, h: style === 'guardrail' ? 0.92 : 0.96, axis: 'x', style });
       }
 
-      if (Math.abs(x) < 120 && k % 4 !== 0 && !isProtectedZone(x, rz)) {
+      if (Math.abs(x) < 120 && k % 4 !== 0 && !isProtectedZone(x, rz) && isBarricadeClearOfJTurn(x, rz, 7.0, 0.34)) {
         list.push({ x, z: rz, w: 14.0, d: 0.68, h: 0.62, axis: 'x', style: 'median' });
       }
     }
@@ -614,10 +709,10 @@ export function getStreetlightPlacements(): StreetlightPlacement[] {
   for (const rz of ROAD_Z_LINES) {
     for (let x = -280; x <= 280; x += 38) {
       if (ROAD_X_LINES.some((rx) => Math.abs(x - rx) < 16)) continue;
-      if (!isProtectedZone(x, rz - off)) {
+      if (!isProtectedZone(x, rz - off) && !isNearJTurn(x, rz - off, 1.8)) {
         poles.push({ x, z: rz - off, rotY: -Math.PI / 2 }); // arm reaches south (+Z)
       }
-      if (!isProtectedZone(x, rz + off)) {
+      if (!isProtectedZone(x, rz + off) && !isNearJTurn(x, rz + off, 1.8)) {
         poles.push({ x, z: rz + off, rotY: Math.PI / 2 }); // arm reaches north (-Z)
       }
     }

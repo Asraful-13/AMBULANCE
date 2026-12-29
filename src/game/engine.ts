@@ -15,6 +15,7 @@ import {
   ROAD_HALF,
   ROAD_X_LINES,
   ROAD_Z_LINES,
+  TAXI_STAND,
   WORLD_BOUND_X,
   WORLD_BOUND_Z,
   getSignalStates,
@@ -308,8 +309,8 @@ export class AmbulanceGameEngine {
   private steeringSensitivity = 1.0;
 
   // Player physics state (local forward = -Z when yaw = 0)
-  private playerX = 143.8;
-  private playerZ = 390;
+  private playerX: number = TAXI_STAND.bayX;
+  private playerZ: number = TAXI_STAND.bayZ;
   private playerYaw = 0; // radians; 0 faces -Z (North), +PI/2 faces -X (West), -PI/2 faces +X (East)
   private speedMs = 0; // positive = forward, negative = reverse
   private currentAccel = 0; // smoothed longitudinal accel for silky throttle/brake feel
@@ -410,7 +411,7 @@ export class AmbulanceGameEngine {
     this.renderer.toneMappingExposure = 1.08;
     this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
     container.innerHTML = '';
     container.appendChild(this.renderer.domElement);
@@ -724,7 +725,7 @@ export class AmbulanceGameEngine {
     this.syncAmbulanceVisuals(0);
     this.camInitialized = false;
 
-    this.showAlert('Press START to ignite engine', 'good', 3.4);
+    this.showAlert('Dispatch call from Stand! Press START and rush to pick up the patient!', 'good', 3.8);
     this.pushHudSnapshot();
   }
 
@@ -741,7 +742,7 @@ export class AmbulanceGameEngine {
   public startEngine(): void {
     this.sound.unlock();
     if (this.fuelPct <= 0.1) {
-      this.showAlert('ডিজেল শেষ! পেট্রোল পাম্পে ডিজেল ভরুন।', 'danger', 2.4);
+      this.showAlert('Out of diesel! Refuel at a petrol pump.', 'danger', 2.4);
       return;
     }
     if (!this.engineOn) {
@@ -756,7 +757,7 @@ export class AmbulanceGameEngine {
     this.sound.unlock();
     if (!this.inFuelStation) return 0;
     if (this.fuelPct >= 98) {
-      this.showAlert('ডিজেল ফুল আছে! (100%)', 'good', 1.6);
+      this.showAlert('Diesel tank is full! (100%)', 'good', 1.6);
       return 0;
     }
     const fullCost = Math.max(5, Math.ceil(((100 - this.fuelPct) / 100) * 40));
@@ -765,7 +766,7 @@ export class AmbulanceGameEngine {
       this.lowFuelWarned = false;
       this.refuelCostCoins = 0;
       this.sound.playRefuelChime();
-      this.showAlert(`ডিজেল ফুল হয়েছে! (-${fullCost} টোকেন)`, 'good', 2.2);
+      this.showAlert(`Diesel filled! (-${fullCost} coins)`, 'good', 2.2);
       this.pushHudSnapshot();
       return fullCost;
     }
@@ -777,14 +778,14 @@ export class AmbulanceGameEngine {
         this.fuelPct >= 98 ? 0 : Math.max(5, Math.ceil(((100 - this.fuelPct) / 100) * 40));
       this.sound.playRefuelChime();
       this.showAlert(
-        `ডিজেল ভরা হয়েছে (${Math.round(this.fuelPct)}%) (-${availableCoins} টোকেন)`,
+        `Diesel refilled (${Math.round(this.fuelPct)}%) (-${availableCoins} coins)`,
         'good',
         2.2
       );
       this.pushHudSnapshot();
       return availableCoins;
     }
-    this.showAlert('টোকেন কম! ডিজেল ভরতে আরও টোকেন প্রয়োজন।', 'danger', 2.0);
+    this.showAlert('Not enough coins to refuel!', 'danger', 2.0);
     return 0;
   }
 
@@ -797,7 +798,7 @@ export class AmbulanceGameEngine {
     this.refuelCostCoins = Math.max(5, Math.ceil(((100 - this.fuelPct) / 100) * 40));
     this.sound.playRefuelChime();
     this.showAlert(
-      cost > 0 ? `জরুরি ডিজেল নেওয়া হয়েছে! (40% · -${cost} টোকেন)` : 'জরুরি ডিজেল দেওয়া হয়েছে! (40%)',
+      cost > 0 ? `Emergency diesel added! (40% · -${cost} coins)` : 'Emergency diesel added! (40%)',
       'good',
       2.4
     );
@@ -818,11 +819,11 @@ export class AmbulanceGameEngine {
     if (target === this.gear) return;
     const safeShiftMs = 1.6; // ~6 km/h max speed allowed to switch D <-> R
     if (target === 'R' && this.speedMs > safeShiftMs) {
-      this.showAlert('আগে স্পিড কমান, তারপর রিভার্স হবে!', 'warn', 1.6);
+      this.showAlert('Slow down before switching to Reverse!', 'warn', 1.6);
       return;
     }
     if (target === 'D' && this.speedMs < -safeShiftMs) {
-      this.showAlert('আগে স্পিড কমান!', 'warn', 1.4);
+      this.showAlert('Slow down first!', 'warn', 1.4);
       return;
     }
     this.gear = target;
@@ -841,7 +842,7 @@ export class AmbulanceGameEngine {
     const currentlyOn = this.headlightsManual !== null ? this.headlightsManual : this.nightFactor > 0.25;
     this.headlightsManual = !currentlyOn;
     this.showAlert(
-      this.headlightsManual ? 'হেডলাইট চালু (ON)' : 'হেডলাইট বন্ধ (OFF)',
+      this.headlightsManual ? 'Headlights ON' : 'Headlights OFF',
       this.headlightsManual ? 'good' : 'warn',
       1.4
     );
@@ -1400,6 +1401,8 @@ export class AmbulanceGameEngine {
       ring.scale.setScalar(0.94 + pulse * 0.1);
       (ring.material as THREE.MeshBasicMaterial).opacity = 0.5 + pulse * 0.35;
     }
+    this.world.standZoneRing.scale.setScalar(0.95 + pulse * 0.09);
+    (this.world.standZoneRing.material as THREE.MeshBasicMaterial).opacity = 0.48 + pulse * 0.32;
   }
 
   private updatePlayerPhysics(dt: number): void {
@@ -1454,7 +1457,7 @@ export class AmbulanceGameEngine {
       if (this.enginePromptTimer > 0.45) {
         this.enginePromptTimer = 0;
         if (this.fuelPct <= 0.1) {
-          this.showAlert('ডিজেল শেষ! পেট্রোল পাম্পে ডিজেল ভরুন।', 'danger', 1.8);
+          this.showAlert('Out of diesel! Refuel at a petrol pump.', 'danger', 1.8);
         } else {
           this.showAlert('Tap START to start engine!', 'warn', 1.6);
         }
@@ -1471,13 +1474,13 @@ export class AmbulanceGameEngine {
       this.fuelPct = Math.max(0, this.fuelPct - burnRate * dt);
       if (this.fuelPct < 22 && !this.lowFuelWarned) {
         this.lowFuelWarned = true;
-        this.showAlert('ডিজেল কম! কাছের পেট্রোল পাম্পে যান।', 'warn', 3.0);
+        this.showAlert('Low diesel! Head to the nearest petrol pump.', 'warn', 3.0);
       }
       if (this.fuelPct <= 0.01) {
         this.fuelPct = 0;
         this.engineOn = false;
         this.sound.setEngineOn(false);
-        this.showAlert('ডিজেল শেষ! ইঞ্জিন বন্ধ হয়ে গেছে।', 'danger', 3.4);
+        this.showAlert('Out of diesel! Engine stopped.', 'danger', 3.4);
       }
     } else if (!this.engineOn) {
       this.lastFuelBurnRate = THREE.MathUtils.damp(this.lastFuelBurnRate, 0.85, 1.5, dt);
@@ -1708,12 +1711,13 @@ export class AmbulanceGameEngine {
       const vRightX = Math.cos(v.yaw);
       const vRightZ = -Math.sin(v.yaw);
 
-      // 1. Stop smoothly at RED or YELLOW signals before entering intersection (O(1) map lookup!)
+      // 1. Stop tightly at RED or YELLOW signals right behind the white stop line (O(1) map lookup!)
       const crossLines = v.axis === 'z' ? ROAD_Z_LINES : ROAD_X_LINES;
       for (let j = 0; j < crossLines.length; j++) {
         const crossCoord = crossLines[j];
         const distToCenter = (crossCoord - v.s) * v.dir;
-        if (distToCenter > ROAD_HALF + 2.0 && distToCenter < ROAD_HALF + 22) {
+        const stopDist = ROAD_HALF + v.halfLen + 1.4;
+        if (distToCenter > ROAD_HALF + 0.6 && distToCenter < stopDist + 14) {
           const ix = v.axis === 'x' ? crossCoord : v.roadCoord;
           const iz = v.axis === 'z' ? crossCoord : v.roadCoord;
           const node = this.intersectionMap.get(`${ix}_${iz}`);
@@ -1721,39 +1725,63 @@ export class AmbulanceGameEngine {
             const st = getSignalStates(node, this.simTimeSec);
             const myState = v.axis === 'z' ? st.nsState : st.ewState;
             if (myState !== 'green') {
-              shouldBrake = true;
-              targetSpeed = distToCenter < ROAD_HALF + 8.5 ? 0 : Math.min(targetSpeed, 3.0);
+              if (distToCenter <= stopDist) {
+                shouldBrake = true;
+                targetSpeed = 0;
+              } else {
+                const approachRatio = (distToCenter - stopDist) / 14;
+                const cap = Math.max(1.1, approachRatio * v.baseSpeed);
+                if (cap < targetSpeed) {
+                  targetSpeed = cap;
+                  shouldBrake = approachRatio < 0.5;
+                }
+              }
             }
           }
         }
       }
 
-      // 1b. Stop smoothly at closed railway level crossing gates
+      // 1b. Stop closely at closed railway level crossing gates
       if (v.axis === 'z' && this.railGateAngle > 0.25) {
         const distToRail = (RAIL_TRACK_Z - v.s) * v.dir;
-        if (distToRail > 6.5 && distToRail < 28) {
-          shouldBrake = true;
-          targetSpeed = distToRail < 13.0 ? 0 : Math.min(targetSpeed, 2.8);
+        const stopRailDist = v.halfLen + 5.2;
+        if (distToRail > 4.0 && distToRail < stopRailDist + 16) {
+          if (distToRail <= stopRailDist) {
+            shouldBrake = true;
+            targetSpeed = 0;
+          } else {
+            const railRatio = (distToRail - stopRailDist) / 16;
+            const cap = Math.max(1.1, railRatio * v.baseSpeed);
+            if (cap < targetSpeed) {
+              targetSpeed = cap;
+              shouldBrake = railRatio < 0.5;
+            }
+          }
         }
       }
 
-      // 2. Keep safe distance & brake cleanly behind ONLY the 1 leader vehicle directly ahead (true O(N)!)
+      // 2. Pack tightly bumper-to-bumper (~0.9m gap) behind the leader vehicle ahead (true O(N)!)
       const extent = v.axis === 'z' ? ROAD_EXTENT_Z : ROAD_EXTENT_X;
       const o = leaderMap.get(v);
       if (o) {
         let ahead = (o.s - v.s) * v.dir;
         if (ahead < -extent) ahead += extent * 2;
         if (ahead < 0) ahead += extent * 2;
-        const minGap = v.halfLen + o.halfLen + 4.4;
-        if (ahead > 0 && ahead < minGap + 18) {
+        const minGap = v.halfLen + o.halfLen + 0.9;
+        if (ahead > 0 && ahead < minGap + 14) {
           if (ahead <= minGap) {
             targetSpeed = 0;
             shouldBrake = true;
+          } else if (o.isBraking || o.speed < 0.8) {
+            // Creep smoothly all the way up close behind a stopped or braking vehicle
+            const closeRatio = (ahead - minGap) / 14;
+            const creepSpeed = Math.min(v.baseSpeed, Math.max(0.85, closeRatio * 8.5));
+            if (creepSpeed < targetSpeed) {
+              targetSpeed = creepSpeed;
+              shouldBrake = closeRatio < 0.45;
+            }
           } else {
-            const desired =
-              o.isBraking || o.speed < 0.8
-                ? Math.max(0, ((ahead - minGap) / 18) * o.speed)
-                : Math.min(targetSpeed, o.speed * 0.85 + 0.6);
+            const desired = Math.min(targetSpeed, o.speed * 0.92 + 0.5);
             if (desired < targetSpeed) {
               targetSpeed = desired;
               shouldBrake = true;
@@ -1762,21 +1790,22 @@ export class AmbulanceGameEngine {
         }
       }
 
-      // 3. NEVER ram the player's ambulance! Brake cleanly to a full stop behind it whenever it's ahead
+      // 3. NEVER ram the player's ambulance! Pull up neatly close behind it and stop cleanly
       const ambDx = this.playerX - v.x;
       const ambDz = this.playerZ - v.z;
       const ambAlong = ambDx * vFwdX + ambDz * vFwdZ;
       const ambLat = Math.abs(ambDx * vRightX + ambDz * vRightZ);
-      const minAmbGap = v.halfLen + ambHalfLen + 3.2;
-      if (ambAlong > -1.0 && ambAlong < minAmbGap + 22 && ambLat < v.halfWid + 2.45) {
-        if (ambAlong <= minAmbGap + 1.0) {
+      const minAmbGap = v.halfLen + ambHalfLen + 1.1;
+      if (ambAlong > -1.0 && ambAlong < minAmbGap + 14 && ambLat < v.halfWid + 2.35) {
+        if (ambAlong <= minAmbGap) {
           targetSpeed = 0;
           shouldBrake = true;
         } else {
-          const cap = Math.max(0, ((ambAlong - minAmbGap) / 22) * v.baseSpeed);
+          const ambRatio = (ambAlong - minAmbGap) / 14;
+          const cap = Math.max(0.9, ambRatio * v.baseSpeed);
           if (cap < targetSpeed) {
             targetSpeed = cap;
-            shouldBrake = true;
+            shouldBrake = ambRatio < 0.45;
           }
         }
       }
@@ -1794,7 +1823,7 @@ export class AmbulanceGameEngine {
       if (targetSpeed <= 0.1 && v.speed > 0.35) shouldBrake = true;
       v.isBraking = shouldBrake || targetSpeed <= 0.1;
 
-      const dampRate = v.isBraking ? 8.5 : 4.6;
+      const dampRate = v.isBraking ? 11.0 : 4.8;
       v.speed = THREE.MathUtils.damp(v.speed, targetSpeed, dampRate, dt);
       if (targetSpeed <= 0.05 && v.speed < 0.35) {
         v.speed = 0;
@@ -2118,7 +2147,7 @@ export class AmbulanceGameEngine {
             this.world.hospitalMarker.ringMesh.visible = true;
             this.world.hospitalMarker.beaconMesh.visible = true;
             this.sound.playPickupChime();
-            this.showAlert('Patient onboard! Rush to City Hospital!', 'good', 3.4);
+            this.showAlert('Patient onboard! Reach City Hospital fast for bonus points!', 'good', 3.6);
           }
         } else {
           this.phase = 'to_patient';
@@ -2161,7 +2190,15 @@ export class AmbulanceGameEngine {
     this.controls.drivePedal = false;
     this.controls.reversePedal = false;
 
-    const speedBonus = success ? Math.round((this.timeRemainingSec / lvl.timeLimitSec) * 140) : 0;
+    const timeRatio = Math.max(0, Math.min(1, this.timeRemainingSec / lvl.timeLimitSec));
+    const speedBonus = success ? Math.round(timeRatio * 500) : 0;
+    const speedTier = success
+      ? timeRatio >= 0.6
+        ? 'Super Fast!'
+        : timeRatio >= 0.35
+        ? 'Fast Delivery'
+        : 'On Time'
+      : undefined;
     const safeBonus = success && this.crashes === 0 && this.redLightsRun === 0 ? 100 : success ? Math.max(0, 60 - this.crashes * 20 - this.redLightsRun * 20) : 0;
     const rawTotal = lvl.baseReward + speedBonus + safeBonus - this.penaltyCoins;
     const totalCoinsEarned = success ? Math.max(50, rawTotal) : 0;
@@ -2180,6 +2217,7 @@ export class AmbulanceGameEngine {
       redLightsRun: this.redLightsRun,
       baseReward: success ? lvl.baseReward : 0,
       speedBonus,
+      speedTier,
       safeBonus,
       penalties: this.penaltyCoins,
       totalCoinsEarned,
@@ -2213,6 +2251,12 @@ export class AmbulanceGameEngine {
 
     if (this.screen === 'playing' && this.autoRotate360) {
       this.orbitYaw += dt * 0.58;
+    }
+
+    // Always keep exterior windshield visible outside driver view; hide it in driver view for zero occlusion
+    const fgGroup = this.ambulance.group.userData.frontGlassGroup as THREE.Group | undefined;
+    if (fgGroup) {
+      fgGroup.visible = !(this.screen === 'playing' && this.cameraMode === 'driver');
     }
 
     if (this.screen === 'menu' || this.screen === 'levels' || this.screen === 'settings') {
@@ -2257,22 +2301,20 @@ export class AmbulanceGameEngine {
         this.camera.updateProjectionMatrix();
       }
     } else if (this.cameraMode === 'driver') {
-      // Positioned smoothly inside cab; dragging looks full 360° around!
-      const rightX = Math.cos(this.playerYaw);
-      const rightZ = -Math.sin(this.playerYaw);
-      const eyeX = this.playerX + fwdX * 0.92 - rightX * 0.32;
-      const eyeY = 2.06;
-      const eyeZ = this.playerZ + fwdZ * 0.92 - rightZ * 0.32;
+      // Positioned cleanly ahead of the cab windshield overlooking the hood & wipers (ZERO blocking!)
+      const eyeX = this.playerX + fwdX * 1.98;
+      const eyeY = 2.08;
+      const eyeZ = this.playerZ + fwdZ * 1.98;
       _camTargetPos.set(eyeX, eyeY, eyeZ);
 
       const lookYaw = this.playerYaw + this.orbitYaw;
-      const lookDist = 18;
+      const lookDist = 24;
       const lx = -Math.sin(lookYaw) * Math.cos(this.driverLookPitch);
       const ly = Math.sin(this.driverLookPitch);
       const lz = -Math.cos(lookYaw) * Math.cos(this.driverLookPitch);
-      _camLookAt.set(eyeX + lx * lookDist, eyeY + ly * lookDist - 0.35, eyeZ + lz * lookDist);
-      if (Math.abs(this.camera.fov - 66) > 0.05) {
-        this.camera.fov = THREE.MathUtils.damp(this.camera.fov, 66, 8, dt);
+      _camLookAt.set(eyeX + lx * lookDist, eyeY + ly * lookDist - 0.5, eyeZ + lz * lookDist);
+      if (Math.abs(this.camera.fov - 68) > 0.05) {
+        this.camera.fov = THREE.MathUtils.damp(this.camera.fov, 68, 8, dt);
         this.camera.updateProjectionMatrix();
       }
     } else {

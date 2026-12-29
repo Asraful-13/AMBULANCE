@@ -29,6 +29,7 @@ import {
   ROAD_X_LINES,
   ROAD_Z_LINES,
   RoadSurfaceStyle,
+  TAXI_STAND,
   UTURN_Z_LIST,
   WORLD_BOUND_X,
   WORLD_BOUND_Z,
@@ -308,11 +309,12 @@ export function createAmbulance4W(
     metalness: 0.88,
   });
   const glassMat = new THREE.MeshStandardMaterial({
-    color: 0x1a3858,
-    roughness: 0.08,
-    metalness: 0.42,
+    color: 0x0f3a66,
+    roughness: 0.05,
+    metalness: 0.72,
     transparent: true,
-    opacity: 0.78,
+    opacity: 0.84,
+    side: THREE.FrontSide,
   });
   const sideGlassMat = new THREE.MeshStandardMaterial({
     color: 0x13283f,
@@ -499,29 +501,62 @@ export function createAmbulance4W(
     bodyPivot.add(rw);
   });
 
-  // ── WINDSHIELD, TAPERED DOOR WINDOWS & VERTICAL MIRRORS ───────────────
+  // ── FRONT WINDSHIELD GLASS (proud of van bevel so it shines clearly!), FRAME & WIPERS ──
+  // Exact slope of vanShape windshield: bottom (-2.02, 1.48) -> top (-1.28, 2.38), bevel offset outward by +0.06m
+  const wsAngle = Math.atan2(0.74, 0.9); // ~0.688 rad
+  const frontGlassGroup = new THREE.Group();
+  bodyPivot.add(frontGlassGroup);
+  group.userData.frontGlassGroup = frontGlassGroup;
+
+  // Outward-facing PlaneGeometry (normal points toward -Z/+Y so it gleams outside & NEVER blocks inside!)
   const windshield = new THREE.Mesh(new THREE.PlaneGeometry(1.88, 1.08), glassMat);
   windshield.rotation.order = 'YXZ';
-  windshield.position.set(0, 1.93, -1.68);
-  windshield.rotation.y = Math.PI; // normal facing -Z so driver cam sees clearly out!
-  windshield.rotation.x = -0.68;
-  bodyPivot.add(windshield);
+  windshield.position.set(0, 1.995, -1.73);
+  windshield.rotation.y = Math.PI;
+  windshield.rotation.x = -wsAngle;
+  frontGlassGroup.add(windshield);
 
-  // Windshield frame trim + wipers
+  // Subtle diagonal sky reflection sheen across the front glass for realistic automotive sparkle
+  const sheenMat = new THREE.MeshBasicMaterial({
+    color: 0xe0f2fe,
+    transparent: true,
+    opacity: 0.24,
+    depthWrite: false,
+    side: THREE.FrontSide,
+  });
+  const wsSheen = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.98), sheenMat);
+  wsSheen.rotation.order = 'YXZ';
+  wsSheen.position.set(-0.34, 2.008, -1.748);
+  wsSheen.rotation.y = Math.PI;
+  wsSheen.rotation.x = -wsAngle;
+  wsSheen.rotation.z = 0.22;
+  frontGlassGroup.add(wsSheen);
+
+  // Crisp rubber perimeter windshield frame & A-pillar trim
   [-0.96, 0.96].forEach((px) => {
-    const apillar = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.18, 0.08), claddingMat);
-    apillar.position.set(px, 1.92, -1.67);
-    apillar.rotation.x = 0.68;
+    const apillar = new THREE.Mesh(new THREE.BoxGeometry(0.085, 1.16, 0.08), claddingMat);
+    apillar.position.set(px, 1.99, -1.725);
+    apillar.rotation.x = wsAngle;
     bodyPivot.add(apillar);
   });
-  [-0.36, 0.28].forEach((wx) => {
-    const wiper = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.028, 0.03), tireMat);
-    wiper.position.set(wx, 1.52, -2.01);
+  const wsTopTrim = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.075, 0.075), claddingMat);
+  wsTopTrim.position.set(0, 2.415, -1.365);
+  wsTopTrim.rotation.x = wsAngle;
+  frontGlassGroup.add(wsTopTrim);
+  const wsBotTrim = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.075, 0.085), claddingMat);
+  wsBotTrim.position.set(0, 1.565, -2.085);
+  wsBotTrim.rotation.x = wsAngle;
+  frontGlassGroup.add(wsBotTrim);
+
+  // Dual wiper blades resting cleanly against outside bottom edge of the front glass
+  [-0.36, 0.3].forEach((wx) => {
+    const wiper = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.032, 0.035), tireMat);
+    wiper.position.set(wx, 1.605, -2.095);
     wiper.rotation.z = 0.08;
     bodyPivot.add(wiper);
   });
 
-  // Tapered Sprinter side cab windows + door handles + tall vertical mirrors
+  // Tapered Sprinter side cab windows + door handles + detailed left & right wing mirrors
   const sideWinShape = new THREE.Shape();
   sideWinShape.moveTo(-1.82, 1.52);
   sideWinShape.lineTo(-1.18, 2.26);
@@ -531,18 +566,38 @@ export function createAmbulance4W(
   const sideWinGeo = new THREE.ShapeGeometry(sideWinShape);
   sideWinGeo.rotateY(-Math.PI / 2);
 
+  const mirrorGlassMat = new THREE.MeshStandardMaterial({
+    color: 0xcbd5e1,
+    roughness: 0.06,
+    metalness: 0.96,
+  });
+
   [-1, 1].forEach((side) => {
     const winMesh = new THREE.Mesh(sideWinGeo, sideGlassMat);
     winMesh.position.x = side * 1.09;
     bodyPivot.add(winMesh);
 
-    // Tall black Sprinter side mirror
-    const mArm = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.06, 0.07), claddingMat);
-    mArm.position.set(side * 1.15, 1.72, -1.56);
-    bodyPivot.add(mArm);
-    const mBody = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.42, 0.1), claddingMat);
-    mBody.position.set(side * 1.28, 1.78, -1.52);
+    // Realistic dual-arm Sprinter side mirror (prominent on LEFT side = -1 and matching RIGHT side = +1)
+    const armTop = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.055, 0.065), claddingMat);
+    armTop.position.set(side * 1.19, 1.88, -1.58);
+    bodyPivot.add(armTop);
+    const armBot = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.055, 0.065), claddingMat);
+    armBot.position.set(side * 1.19, 1.64, -1.58);
+    bodyPivot.add(armBot);
+
+    const mBody = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.48, 0.13), claddingMat);
+    mBody.position.set(side * 1.35, 1.78, -1.54);
     bodyPivot.add(mBody);
+
+    // Shiny reflective main mirror glass facing rear (+Z) so driver & chase camera see it clearly!
+    const mFace = new THREE.Mesh(new THREE.BoxGeometry(0.145, 0.30, 0.025), mirrorGlassMat);
+    mFace.position.set(side * 1.35, 1.84, -1.468);
+    bodyPivot.add(mFace);
+
+    // Wide-angle lower convex blind-spot mirror pane
+    const mBlind = new THREE.Mesh(new THREE.BoxGeometry(0.145, 0.095, 0.025), mirrorGlassMat);
+    mBlind.position.set(side * 1.35, 1.615, -1.468);
+    bodyPivot.add(mBlind);
 
     // Black door handle
     const handle = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.07, 0.18), claddingMat);
@@ -733,6 +788,52 @@ export function createAmbulance4W(
   frBlink.position.set(0.84, 0.85, -2.75);
   frBlink.rotation.y = 0.26;
   bodyPivot.add(frBlink);
+
+  // Side-mirror integrated amber LED turn-signal repeaters (left & right wing mirrors)
+  const mlBlink = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.065, 0.11), leftBlinkMat);
+  mlBlink.position.set(-1.42, 1.76, -1.54);
+  bodyPivot.add(mlBlink);
+  const mrBlink = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.065, 0.11), rightBlinkMat);
+  mrBlink.position.set(1.42, 1.76, -1.54);
+  bodyPivot.add(mrBlink);
+
+  // Lower front bumper LED fog lamps (controlled with headlight toggle)
+  [-0.76, 0.76].forEach((fx) => {
+    const fogHousing = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.14, 0.06), claddingMat);
+    fogHousing.position.set(fx, 0.63, -2.74);
+    bodyPivot.add(fogHousing);
+    const fogLens = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.095, 0.04), headlightMat);
+    fogLens.position.set(fx, 0.63, -2.77);
+    bodyPivot.add(fogLens);
+  });
+
+  // Alternating front grille emergency LED flashers (flash with roof siren lightbar!)
+  const grilleRedStrobe = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.085, 0.05), sirenRedMat);
+  grilleRedStrobe.position.set(-0.34, 0.94, -2.81);
+  bodyPivot.add(grilleRedStrobe);
+  const grilleBlueStrobe = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.085, 0.05), sirenBlueMat);
+  grilleBlueStrobe.position.set(0.34, 0.94, -2.81);
+  bodyPivot.add(grilleBlueStrobe);
+
+  // Side amber emergency marker LEDs along both lower flanks
+  const sideMarkerMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24, toneMapped: false });
+  [-1.08, 1.08].forEach((sx) => {
+    [-0.95, 0.45, 1.92].forEach((sz) => {
+      const marker = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.055, 0.14), sideMarkerMat);
+      marker.position.set(sx, 0.74, sz);
+      bodyPivot.add(marker);
+    });
+  });
+
+  // Subtle side roof scene floodlights (left & right ambulance flanks)
+  const sceneLampMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc, toneMapped: false });
+  [-1.02, 1.02].forEach((sx) => {
+    [-0.1, 1.45].forEach((sz) => {
+      const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.09, 0.24), sceneLampMat);
+      lamp.position.set(sx, 2.58, sz);
+      bodyPivot.add(lamp);
+    });
+  });
 
   // Tall vertical red corner taillights (exact Sprinter van look!)
   [-1.02, 1.02].forEach((rx) => {
@@ -2305,6 +2406,7 @@ export interface BuiltCityWorld {
   railRig: RailwayRig;
   policeRig: PoliceCheckpointRig;
   fuelZoneRings: THREE.Mesh[];
+  standZoneRing: THREE.Mesh;
 }
 
 function buildHospital(b: BuildingPlacement, textures: ProceduralTextureSet): {
@@ -2503,7 +2605,7 @@ export function buildCityWorld(textures: ProceduralTextureSet): BuiltCityWorld {
     }
   }
 
-  // Distinct surface texture material for each road type ("এক রাস্তা একরকম")
+  // Distinct surface texture material for each road type
   const makeRoadMat = (tex: THREE.CanvasTexture, repeatY: number, roughness = 0.9) => {
     const cloned = tex.clone();
     cloned.needsUpdate = true;
@@ -3387,6 +3489,9 @@ export function buildCityWorld(textures: ProceduralTextureSet): BuiltCityWorld {
   // Roadside Diesel Petrol Pump Stations (open pull-in bays + glowing canopy & dispensers)
   const fuelZoneRings = buildFuelStations(cityGroup);
 
+  // Main Taxi & Ambulance 101 Stand beside East Highway South
+  const standZoneRing = buildTaxiAndAmbulanceStand(cityGroup, textures);
+
   // High-Contrast Roadside Traffic Signboards (Speed Limit, Road Block, School Bus, U-Turn, Flyover, Rail)
   buildRoadSignboards(cityGroup, textures);
 
@@ -3410,6 +3515,7 @@ export function buildCityWorld(textures: ProceduralTextureSet): BuiltCityWorld {
     railRig,
     policeRig,
     fuelZoneRings,
+    standZoneRing,
   };
 }
 
@@ -3544,9 +3650,13 @@ function buildFuelStations(cityGroup: THREE.Group): THREE.Mesh[] {
       sg.add(screen);
     });
 
-    // Tall roadside DIESEL totem pylon facing approaching traffic
+    // Tall roadside DIESEL totem pylon (tucked on outer corner for integrated Stand pump so lane stays clear)
     const totem = new THREE.Mesh(new THREE.BoxGeometry(2.8, 6.2, 0.55), totemMat);
-    totem.position.set(fs.x - fs.side * 10.6, 3.1, fs.z + 11.2);
+    if (fs.id === 'fuel_stand') {
+      totem.position.set(fs.x + 6.8, 3.1, fs.z + 18.2);
+    } else {
+      totem.position.set(fs.x - fs.side * 10.6, 3.1, fs.z + 11.2);
+    }
     sg.add(totem);
 
     // Pulsing glowing emerald ground refueling zone ring
@@ -3560,6 +3670,457 @@ function buildFuelStations(cityGroup: THREE.Group): THREE.Mesh[] {
   }
 
   return rings;
+}
+
+// ── AMBULANCE 101 & TAXI STAND (EAST HIGHWAY SOUTH) ───────────────────────
+function buildTaxiAndAmbulanceStand(
+  cityGroup: THREE.Group,
+  textures: ProceduralTextureSet
+): THREE.Mesh {
+  const sg = new THREE.Group();
+  const { x: cx, z: cz, w, d, bayX, bayZ, inGateX, inGateZ, outGateX, outGateZ, canopyX, taxiSlots } = TAXI_STAND;
+
+  // 1. Wide concrete stand complex apron spanning highway shoulder to integrated petrol pump (x=148..206)
+  const apronMat = new THREE.MeshStandardMaterial({ color: 0x3b4350, roughness: 0.86, metalness: 0.08 });
+  const apron = new THREE.Mesh(new THREE.BoxGeometry(w, 0.06, d), apronMat);
+  apron.position.set(cx, 0.03, cz);
+  apron.receiveShadow = true;
+  sg.add(apron);
+
+  // Subtle curb border along outer east/north/south edges (IN & OUT gate openings kept wide open)
+  const curbMat = new THREE.MeshStandardMaterial({ color: 0xdbe2ea, roughness: 0.72 });
+  const curbEast = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.18, d), curbMat);
+  curbEast.position.set(cx + w / 2 - 0.24, 0.09, cz);
+  sg.add(curbEast);
+  const curbNorth = new THREE.Mesh(new THREE.BoxGeometry(w - 13.5, 0.18, 0.48), curbMat);
+  curbNorth.position.set(cx + 6.75, 0.09, cz - d / 2 + 0.24);
+  sg.add(curbNorth);
+  const curbSouth = new THREE.Mesh(new THREE.BoxGeometry(w - 13.5, 0.18, 0.48), curbMat);
+  curbSouth.position.set(cx + 6.75, 0.09, cz + d / 2 - 0.24);
+  sg.add(curbSouth);
+
+  // Roadside tapered SLIP-IN (south) & SLIP-OUT (north) asphalt lanes curving right off East Highway edge (x=148)
+  const slipRoadMat = new THREE.MeshStandardMaterial({ color: 0x303743, roughness: 0.9 });
+  const hazardYellowMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+  const hazardBlackMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
+
+  // South IN slip-in ramp tapering smoothly from highway shoulder (x=148, z=462) into IN gate (x=153.5, z=448.5)
+  const inSlip = new THREE.Mesh(new THREE.BoxGeometry(10.5, 0.055, 16.5), slipRoadMat);
+  inSlip.position.set(151.0, 0.028, 455.5);
+  inSlip.rotation.y = 0.34;
+  inSlip.receiveShadow = true;
+  sg.add(inSlip);
+
+  // North OUT slip-out ramp tapering smoothly from OUT gate (x=153.5, z=403.5) back onto highway (x=148, z=389)
+  const outSlip = new THREE.Mesh(new THREE.BoxGeometry(10.5, 0.055, 16.5), slipRoadMat);
+  outSlip.position.set(151.0, 0.028, 396.5);
+  outSlip.rotation.y = -0.34;
+  outSlip.receiveShadow = true;
+  sg.add(outSlip);
+
+  // Painted emerald IN curve chevrons & amber OUT curve chevrons along the roadside slip ramps
+  const slipGreenMat = new THREE.MeshBasicMaterial({ color: 0x34d399 });
+  const slipAmberMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
+  for (let i = 0; i < 4; i++) {
+    const t = i / 3;
+    const inDash = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.02, 2.1), slipGreenMat);
+    inDash.position.set(148.6 + t * 4.6, 0.068, 461.5 - t * 11.5);
+    inDash.rotation.y = 0.36;
+    sg.add(inDash);
+
+    const outDash = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.02, 2.1), slipAmberMat);
+    outDash.position.set(153.2 - t * 4.6, 0.068, 401.5 - t * 11.5);
+    outDash.rotation.y = -0.36;
+    sg.add(outDash);
+  }
+
+  // Landscaped raised roadside divider island separating East Highway lane from parked stand bays
+  const island = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.28, 25), curbMat);
+  island.position.set(148.55, 0.14, cz);
+  sg.add(island);
+  // Hazard yellow/black end caps on the roadside divider island
+  [-12.6, 12.6].forEach((oz, idx) => {
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.56, 0.3, 12), idx === 0 ? hazardYellowMat : slipGreenMat);
+    cap.position.set(148.55, 0.15, cz + oz);
+    sg.add(cap);
+    const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.32, 12), hazardBlackMat);
+    ring.position.set(148.55, 0.15, cz + oz);
+    sg.add(ring);
+  });
+
+  // 4 sleek illuminated stand lamp poles lighting the roadside divider & slip lanes
+  const poleMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.5 });
+  const bulbMat = new THREE.MeshBasicMaterial({ color: 0xfef08a, toneMapped: false });
+  [
+    [148.55, cz - 9.5],
+    [148.55, cz + 9.5],
+    [159.4, 412.5],
+    [159.4, 439.5],
+  ].forEach(([lx, lz]) => {
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 5.2, 8), poleMat);
+    pole.position.set(lx, 2.6, lz);
+    sg.add(pole);
+    const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.14, 0.36), bulbMat);
+    lamp.position.set(lx + 0.3, 5.22, lz);
+    sg.add(lamp);
+  });
+
+  // Painted roadside "AMBULANCE 101" ground stencil right ahead of the launch bay
+  const ambFloorCanvas = document.createElement('canvas');
+  ambFloorCanvas.width = 256;
+  ambFloorCanvas.height = 128;
+  const afctx = ambFloorCanvas.getContext('2d')!;
+  afctx.clearRect(0, 0, 256, 128);
+  afctx.fillStyle = 'rgba(56, 189, 248, 0.9)';
+  afctx.font = 'bold 34px sans-serif';
+  afctx.textAlign = 'center';
+  afctx.textBaseline = 'middle';
+  afctx.fillText('AMBULANCE', 128, 44);
+  afctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+  afctx.font = 'bold 48px sans-serif';
+  afctx.fillText('101', 128, 92);
+  const ambFloorTex = new THREE.CanvasTexture(ambFloorCanvas);
+  ambFloorTex.colorSpace = THREE.SRGBColorSpace;
+  const ambFloor = new THREE.Mesh(
+    new THREE.PlaneGeometry(4.8, 2.6),
+    new THREE.MeshBasicMaterial({ map: ambFloorTex, transparent: true, depthWrite: false })
+  );
+  ambFloor.rotation.x = -Math.PI / 2;
+  ambFloor.position.set(bayX, 0.079, bayZ - 7.8);
+  sg.add(ambFloor);
+
+  // 2. Painted bay markings: yellow taxi slots, cyan Ambulance 101 bay, green IN arrows & amber OUT arrows
+  const yellowPaintMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+  const ambPaintMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+  const greenPaintMat = new THREE.MeshBasicMaterial({ color: 0x10b981 });
+  const orangePaintMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
+
+  const dividerZs = [404.7, 413.2, 421.7, 430.2, 438.7, 447.2];
+  for (const dz of dividerZs) {
+    const line = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.02, 0.24), yellowPaintMat);
+    line.position.set(canopyX - 0.3, 0.072, dz);
+    sg.add(line);
+  }
+
+  // Painted emerald guide stripes leading right across the stand lane to the integrated Petrol Pump bay
+  [-3.8, 3.8].forEach((oz) => {
+    const fuelGuide = new THREE.Mesh(new THREE.BoxGeometry(10.5, 0.02, 0.22), greenPaintMat);
+    fuelGuide.position.set(179.5, 0.072, cz + oz);
+    sg.add(fuelGuide);
+  });
+
+  // Ambulance 101 launch bay rectangular frame (open overhead for crystal-clear chase camera view)
+  const bayHalfW = 2.9;
+  const bayHalfL = 5.4;
+  [-bayHalfW, bayHalfW].forEach((ox) => {
+    const sideLine = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.02, bayHalfL * 2), ambPaintMat);
+    sideLine.position.set(bayX + ox, 0.072, bayZ);
+    sg.add(sideLine);
+  });
+  [-bayHalfL, bayHalfL].forEach((oz) => {
+    const endLine = new THREE.Mesh(new THREE.BoxGeometry(bayHalfW * 2 + 0.24, 0.02, 0.24), ambPaintMat);
+    endLine.position.set(bayX, 0.072, bayZ + oz);
+    sg.add(endLine);
+  });
+
+  // Directional ground arrow decals helper (pointing straight North -Z)
+  const makeArrowTex = (color: string, label: string) => {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 256;
+    const ctx = c.getContext('2d')!;
+    ctx.clearRect(0, 0, 256, 256);
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(128, 22);
+    ctx.lineTo(208, 118);
+    ctx.lineTo(160, 118);
+    ctx.lineTo(160, 184);
+    ctx.lineTo(96, 184);
+    ctx.lineTo(96, 118);
+    ctx.lineTo(48, 118);
+    ctx.closePath();
+    ctx.fill();
+    ctx.font = 'bold 54px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, 128, 224);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  };
+  const inArrowMat = new THREE.MeshBasicMaterial({
+    map: makeArrowTex('#34d399', 'IN'),
+    transparent: true,
+    depthWrite: false,
+  });
+  const outArrowMat = new THREE.MeshBasicMaterial({
+    map: makeArrowTex('#fbbf24', 'OUT'),
+    transparent: true,
+    depthWrite: false,
+  });
+  const inArrow = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 5.2), inArrowMat);
+  inArrow.rotation.x = -Math.PI / 2;
+  inArrow.position.set(inGateX, 0.078, inGateZ - 5.2);
+  sg.add(inArrow);
+  const outArrow = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 5.2), outArrowMat);
+  outArrow.rotation.x = -Math.PI / 2;
+  outArrow.position.set(outGateX, 0.078, outGateZ + 5.2);
+  sg.add(outArrow);
+
+  // 3. Dedicated Overhead IN & OUT Gate Gantry Arches (5.7m tall clearance so Ambulance passes effortlessly!)
+  const makeGateSignTex = (bg: string, border: string, title: string, sub: string) => {
+    const c = document.createElement('canvas');
+    c.width = 512;
+    c.height = 128;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, 512, 128);
+    ctx.strokeStyle = border;
+    ctx.lineWidth = 10;
+    ctx.strokeRect(5, 5, 502, 118);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 54px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(title, 256, 48);
+    ctx.fillStyle = border;
+    ctx.font = 'bold 28px sans-serif';
+    ctx.fillText(sub, 256, 94);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  };
+
+  const buildGateArch = (gx: number, gz: number, bg: string, accent: string, title: string, sub: string, colColor: number) => {
+    const colMat = new THREE.MeshStandardMaterial({ color: colColor, roughness: 0.35, metalness: 0.35 });
+    const signMat = new THREE.MeshBasicMaterial({ map: makeGateSignTex(bg, accent, title, sub) });
+    const archH = 5.75;
+    const span = 10.6;
+    [-span / 2, span / 2].forEach((ox) => {
+      const col = new THREE.Mesh(new THREE.BoxGeometry(0.55, archH, 0.55), colMat);
+      col.position.set(gx + ox, archH / 2, gz);
+      sg.add(col);
+    });
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(span + 0.65, 1.35, 0.52), signMat);
+    beam.position.set(gx, archH + 0.35, gz);
+    sg.add(beam);
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(span + 0.8, 0.16, 0.72), colMat);
+    cap.position.set(gx, archH + 1.05, gz);
+    sg.add(cap);
+  };
+
+  buildGateArch(inGateX, inGateZ, '#064e3b', '#34d399', 'IN  ▲  ENTRANCE', 'TAXI & AMBULANCE STAND', 0x059669);
+  buildGateArch(outGateX, outGateZ, '#7c2d12', '#fbbf24', 'OUT  ▲  EXIT', 'TO EAST HIGHWAY', 0xd97706);
+
+  // 4. Elevated steel canopy over the 5 taxi bays with properly proportioned signboards (near 1:1 aspect ratio)
+  const fasciaCanvas = document.createElement('canvas');
+  fasciaCanvas.width = 1024;
+  fasciaCanvas.height = 128;
+  const fctx = fasciaCanvas.getContext('2d')!;
+  fctx.fillStyle = '#0f172a';
+  fctx.fillRect(0, 0, 1024, 128);
+  fctx.fillStyle = '#facc15';
+  fctx.fillRect(0, 0, 1024, 14);
+  fctx.fillRect(0, 114, 1024, 14);
+  fctx.fillStyle = '#facc15';
+  fctx.font = 'bold 46px sans-serif';
+  fctx.textAlign = 'center';
+  fctx.textBaseline = 'middle';
+  fctx.fillText('TAXI & AMBULANCE 101 STAND', 512, 48);
+  fctx.fillStyle = '#38bdf8';
+  fctx.font = 'bold 28px sans-serif';
+  fctx.fillText('IN / OUT  ·  DISPATCH  ·  PETROL PUMP', 512, 90);
+  const fasciaTex = new THREE.CanvasTexture(fasciaCanvas);
+  fasciaTex.colorSpace = THREE.SRGBColorSpace;
+
+  // Repeat 4x along the 44.5m long sides (32:1 vs 35.6:1 => crisp, unstretched lettering!)
+  const fasciaLongTex = fasciaTex.clone();
+  fasciaLongTex.needsUpdate = true;
+  fasciaLongTex.wrapS = THREE.RepeatWrapping;
+  fasciaLongTex.repeat.set(4, 1);
+
+  const roofMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.35 });
+  const fasciaMat = new THREE.MeshBasicMaterial({ map: fasciaTex });
+  const fasciaLongMat = new THREE.MeshBasicMaterial({ map: fasciaLongTex });
+  const pillarMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.38, metalness: 0.25 });
+  const ledStripMat = new THREE.MeshBasicMaterial({ color: 0xfefce8, toneMapped: false });
+
+  const canopyW = 10.6;
+  const canopyD = 44.5;
+  const canopyY = 6.0;
+  const canopyRoof = new THREE.Mesh(new THREE.BoxGeometry(canopyW, 0.72, canopyD), roofMat);
+  canopyRoof.position.set(canopyX, canopyY, cz);
+  sg.add(canopyRoof);
+
+  [-canopyW / 2 - 0.08, canopyW / 2 + 0.08].forEach((ox) => {
+    const fLong = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.25, canopyD + 0.16), fasciaLongMat);
+    fLong.position.set(canopyX + ox, canopyY, cz);
+    sg.add(fLong);
+  });
+  [-canopyD / 2 - 0.08, canopyD / 2 + 0.08].forEach((oz) => {
+    const fEnd = new THREE.Mesh(new THREE.BoxGeometry(canopyW + 0.16, 1.25, 0.16), fasciaMat);
+    fEnd.position.set(canopyX, canopyY, cz + oz);
+    sg.add(fEnd);
+  });
+
+  [-15, -5, 5, 15].forEach((lz) => {
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.12, 0.46), ledStripMat);
+    strip.position.set(canopyX, canopyY - 0.42, cz + lz);
+    sg.add(strip);
+  });
+
+  // Steel pillars tucked along outer east edge so taxi bay lane stays wide open
+  [-19.5, -6.5, 6.5, 19.5].forEach((pz) => {
+    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, canopyY - 0.25, 10), pillarMat);
+    col.position.set(canopyX + canopyW / 2 - 0.9, (canopyY - 0.25) / 2, cz + pz);
+    sg.add(col);
+  });
+
+  // 5. Five parked bright yellow city taxis with glowing TAXI roof topper signs
+  const taxiSignCanvas = document.createElement('canvas');
+  taxiSignCanvas.width = 128;
+  taxiSignCanvas.height = 48;
+  const tsctx = taxiSignCanvas.getContext('2d')!;
+  tsctx.fillStyle = '#fef08a';
+  tsctx.fillRect(0, 0, 128, 48);
+  tsctx.strokeStyle = '#0f172a';
+  tsctx.lineWidth = 6;
+  tsctx.strokeRect(3, 3, 122, 42);
+  tsctx.fillStyle = '#0f172a';
+  tsctx.font = 'bold 28px sans-serif';
+  tsctx.textAlign = 'center';
+  tsctx.textBaseline = 'middle';
+  tsctx.fillText('TAXI', 64, 25);
+  const taxiSignTex = new THREE.CanvasTexture(taxiSignCanvas);
+  taxiSignTex.colorSpace = THREE.SRGBColorSpace;
+  const taxiTopperMat = new THREE.MeshBasicMaterial({ map: taxiSignTex });
+  const checkerBlackMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.45 });
+
+  for (const slot of taxiSlots) {
+    const taxi = createTrafficVehicle('car', '#facc15', textures.contactShadow);
+    taxi.position.set(slot.x, 0, slot.z);
+    taxi.rotation.y = slot.yaw;
+
+    const topper = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.22, 0.28), taxiTopperMat);
+    topper.position.set(0, 1.56, 0.08);
+    taxi.add(topper);
+
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(1.74, 0.12, 2.5), checkerBlackMat);
+    stripe.position.set(0, 0.72, 0);
+    taxi.add(stripe);
+
+    sg.add(taxi);
+  }
+
+  // 6. Dispatch Control Cabin Booth at north-east corner of complex
+  const boothX = 180.2;
+  const boothZ = 404.5;
+  const boothWallMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.55 });
+  const boothGlassMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.7 });
+  const boothTrimMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.4 });
+  const boothBody = new THREE.Mesh(new THREE.BoxGeometry(5.6, 3.2, 4.2), boothWallMat);
+  boothBody.position.set(boothX, 1.6, boothZ);
+  sg.add(boothBody);
+  const boothWin = new THREE.Mesh(new THREE.BoxGeometry(4.4, 1.3, 4.3), boothGlassMat);
+  boothWin.position.set(boothX, 2.0, boothZ);
+  sg.add(boothWin);
+  const boothRoof = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.42, 4.8), boothTrimMat);
+  boothRoof.position.set(boothX, 3.4, boothZ);
+  sg.add(boothRoof);
+
+  // Waiting passenger bench shelter along south-east stand edge
+  const benchMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.75 });
+  const benchLegMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.55, metalness: 0.4 });
+  const seat = new THREE.Mesh(new THREE.BoxGeometry(5.0, 0.14, 0.78), benchMat);
+  seat.position.set(180.0, 0.54, 447.8);
+  sg.add(seat);
+  const back = new THREE.Mesh(new THREE.BoxGeometry(5.0, 0.58, 0.14), benchMat);
+  back.position.set(180.0, 0.86, 448.14);
+  sg.add(back);
+  [-1.9, 1.9].forEach((lx) => {
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.52, 0.65), benchLegMat);
+    leg.position.set(180.0 + lx, 0.26, 447.8);
+    sg.add(leg);
+  });
+
+  // Bright yellow safety bollards along entry/exit shoulders & pump corner
+  const bollardMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.4 });
+  const bollardOrangeMat = orangePaintMat;
+  [
+    [159.4, 403.5],
+    [159.4, 448.5],
+    [148.2, 415.0],
+    [148.2, 437.0],
+    [174.0, 401.2],
+    [174.0, 450.8],
+  ].forEach(([bx, bz], i) => {
+    const post = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.16, 0.2, 0.95, 10),
+      i < 2 ? bollardOrangeMat : bollardMat
+    );
+    post.position.set(bx, 0.475, bz);
+    sg.add(post);
+  });
+
+  // 7. Tall illuminated roadside STAND · 101 · FUEL totem sign facing approaching highway traffic
+  const tCanvas = document.createElement('canvas');
+  tCanvas.width = 192;
+  tCanvas.height = 384;
+  const tctx = tCanvas.getContext('2d')!;
+  tctx.fillStyle = '#0f172a';
+  tctx.fillRect(0, 0, 192, 384);
+  tctx.strokeStyle = '#facc15';
+  tctx.lineWidth = 10;
+  tctx.strokeRect(5, 5, 182, 374);
+  tctx.fillStyle = '#facc15';
+  tctx.font = 'bold 38px sans-serif';
+  tctx.textAlign = 'center';
+  tctx.fillText('TAXI', 96, 58);
+  tctx.fillStyle = '#38bdf8';
+  tctx.font = 'bold 32px sans-serif';
+  tctx.fillText('STAND', 96, 108);
+  tctx.fillStyle = '#ef4444';
+  tctx.fillRect(28, 134, 136, 58);
+  tctx.fillStyle = '#ffffff';
+  tctx.font = 'bold 42px sans-serif';
+  tctx.fillText('101', 96, 178);
+  tctx.fillStyle = '#34d399';
+  tctx.font = 'bold 28px sans-serif';
+  tctx.fillText('IN / OUT', 96, 232);
+  tctx.fillStyle = '#facc15';
+  tctx.font = 'bold 24px sans-serif';
+  tctx.fillText('PETROL', 96, 278);
+  tctx.fillStyle = '#10b981';
+  tctx.fillRect(28, 304, 136, 48);
+  tctx.fillStyle = '#022c22';
+  tctx.font = 'bold 26px sans-serif';
+  tctx.fillText('OPEN', 96, 336);
+  const totemTex = new THREE.CanvasTexture(tCanvas);
+  totemTex.colorSpace = THREE.SRGBColorSpace;
+  const totem = new THREE.Mesh(
+    new THREE.BoxGeometry(2.6, 6.2, 0.52),
+    new THREE.MeshBasicMaterial({ map: totemTex })
+  );
+  totem.position.set(161.2, 3.1, 451.0);
+  sg.add(totem);
+
+  // 8. Pulsing glowing cyan Ambulance launch bay ring
+  const standRingMat = new THREE.MeshBasicMaterial({
+    color: 0x38bdf8,
+    transparent: true,
+    opacity: 0.7,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const standRing = new THREE.Mesh(new THREE.RingGeometry(3.5, 4.25, 32), standRingMat);
+  standRing.rotation.x = -Math.PI / 2;
+  standRing.position.set(bayX, 0.08, bayZ);
+  sg.add(standRing);
+
+  cityGroup.add(sg);
+  return standRing;
 }
 
 function buildRailwaySystem(cityGroup: THREE.Group): RailwayRig {
@@ -4204,26 +4765,32 @@ function buildJTurnRampsAndUTurns(cityGroup: THREE.Group, roadMat: THREE.Materia
   const chevronMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.4 });
   const darkPostMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.6 });
 
-  // 1. Curved J-turn asphalt bypass loops built smoothly outward from the highways
+  // 1. Wide sweeping C-turn & J-turn asphalt bypass loops with edge stripes & dashed yellow centerlines
+  const edgeStripeMat = new THREE.MeshBasicMaterial({ color: 0xe2e8f0 });
+  const centerDashMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
   for (const jt of JTURN_RAMPS) {
     const midZ = (jt.zStart + jt.zEnd) / 2;
+    const isWideC = Math.abs(jt.zEnd - jt.zStart) >= 180;
     const pts = [
       new THREE.Vector3(jt.x + jt.side * 6.5, 0.045, jt.zStart),
-      new THREE.Vector3(jt.outX * 0.65 + jt.x * 0.35, 0.045, jt.zStart + (jt.zEnd - jt.zStart) * 0.2),
-      new THREE.Vector3(jt.outX, 0.045, midZ),
-      new THREE.Vector3(jt.outX * 0.65 + jt.x * 0.35, 0.045, jt.zEnd - (jt.zEnd - jt.zStart) * 0.2),
+      new THREE.Vector3(jt.outX * 0.72 + jt.x * 0.28, 0.045, jt.zStart + (jt.zEnd - jt.zStart) * 0.16),
+      new THREE.Vector3(jt.outX, 0.045, midZ - (jt.zEnd - jt.zStart) * (isWideC ? 0.12 : 0)),
+      new THREE.Vector3(jt.outX, 0.045, midZ + (jt.zEnd - jt.zStart) * (isWideC ? 0.12 : 0)),
+      new THREE.Vector3(jt.outX * 0.72 + jt.x * 0.28, 0.045, jt.zEnd - (jt.zEnd - jt.zStart) * 0.16),
       new THREE.Vector3(jt.x + jt.side * 6.5, 0.045, jt.zEnd),
     ];
     const curve = new THREE.CatmullRomCurve3(pts);
-    const segs = 22;
-    const halfW = 5.4;
+    const segs = isWideC ? 32 : 24;
+    const halfW = isWideC ? 6.4 : 5.6;
 
     for (let i = 0; i < segs; i++) {
       const p0 = curve.getPoint(i / segs);
       const p1 = curve.getPoint((i + 1) / segs);
-      const len = p0.distanceTo(p1) + 0.6;
+      const len = p0.distanceTo(p1) + 0.65;
       const mid = p0.clone().add(p1).multiplyScalar(0.5);
       const yaw = Math.atan2(p1.x - p0.x, p1.z - p0.z);
+      const nx = Math.cos(yaw);
+      const nz = -Math.sin(yaw);
 
       const tile = new THREE.Mesh(new THREE.PlaneGeometry(halfW * 2, len), roadMat);
       tile.rotation.order = 'YXZ';
@@ -4233,16 +4800,35 @@ function buildJTurnRampsAndUTurns(cityGroup: THREE.Group, roadMat: THREE.Materia
       tile.receiveShadow = true;
       g.add(tile);
 
-      // Bright yellow curve-guide chevron posts along the outer arc of the J-turn
+      // Crisp white outer edge lines on both sides of the C-curve
+      [-halfW + 0.45, halfW - 0.45].forEach((off) => {
+        const edge = new THREE.Mesh(new THREE.PlaneGeometry(0.24, len), edgeStripeMat);
+        edge.rotation.order = 'YXZ';
+        edge.rotation.x = -Math.PI / 2;
+        edge.rotation.y = yaw;
+        edge.position.set(mid.x + nx * off, 0.056, mid.z + nz * off);
+        g.add(edge);
+      });
+
+      // Dashed yellow centerline guiding smoothly around every C-turn
+      if (i % 2 === 0) {
+        const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.26, len * 0.62), centerDashMat);
+        dash.rotation.order = 'YXZ';
+        dash.rotation.x = -Math.PI / 2;
+        dash.rotation.y = yaw;
+        dash.position.set(mid.x, 0.058, mid.z);
+        g.add(dash);
+      }
+
+      // Bright yellow curve-guide chevron posts along the outer arc
       if (i % 3 === 0) {
-        const normal = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw)).multiplyScalar(jt.side * (halfW + 1.0));
-        const px = mid.x + normal.x;
-        const pz = mid.z + normal.z;
-        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 1.5, 6), darkPostMat);
-        post.position.set(px, 0.75, pz);
+        const px = mid.x + nx * jt.side * (halfW + 1.1);
+        const pz = mid.z + nz * jt.side * (halfW + 1.1);
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 1.55, 6), darkPostMat);
+        post.position.set(px, 0.775, pz);
         g.add(post);
-        const chev = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.75, 0.1), chevronMat);
-        chev.position.set(px, 1.25, pz);
+        const chev = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.8, 0.1), chevronMat);
+        chev.position.set(px, 1.28, pz);
         chev.rotation.y = yaw + Math.PI / 2;
         g.add(chev);
       }
