@@ -18,12 +18,14 @@ import {
   AMBULANCE_COLORS,
   GameSettings,
   LEVELS,
+  LEVEL_TIERS,
   LevelDefinition,
   MissionResult,
   SaveData,
-  StageNumber,
+  TOTAL_LEVELS,
   VEHICLE_CATALOG,
   VehicleId,
+  getLevelByNumber,
 } from '../game/types';
 import { PWAInstallButton } from './PWAInstallButton';
 
@@ -31,6 +33,7 @@ import { PWAInstallButton } from './PWAInstallButton';
 
 interface MainMenuProps {
   coins: number;
+  currentLevel: number;
   onPlayQuick: () => void;
   onOpenLevels: () => void;
   onOpenGarage: () => void;
@@ -39,6 +42,7 @@ interface MainMenuProps {
 
 export function MainMenu({
   coins,
+  currentLevel,
   onPlayQuick,
   onOpenLevels,
   onOpenGarage,
@@ -82,7 +86,7 @@ export function MainMenu({
             className="h-12 px-7 rounded-xl bg-red-600 hover:bg-red-500 active:scale-95 text-white font-display text-lg font-bold flex items-center gap-2 shadow-xl transition cursor-pointer whitespace-nowrap"
           >
             <Play className="w-5 h-5 fill-current" />
-            <span>Play Level 1</span>
+            <span>Play Level {currentLevel}</span>
           </button>
 
           <button
@@ -90,7 +94,7 @@ export function MainMenu({
             onClick={onOpenLevels}
             className="h-12 px-5 rounded-xl bg-slate-950/88 hover:bg-slate-800 active:scale-95 border border-white/20 text-white font-semibold flex items-center gap-2 transition cursor-pointer whitespace-nowrap"
           >
-            <span>Levels</span>
+            <span>Levels (1000)</span>
           </button>
 
           <button
@@ -128,88 +132,194 @@ interface LevelSelectProps {
   onBack: () => void;
 }
 
-const STAGE_META: Record<StageNumber, { title: string; vehicle: string; note: string }> = {
-  1: { title: 'Stage 1 · City Ambulance', vehicle: '4-Wheeler · Light Traffic', note: 'Level 1 ready to play' },
-  2: { title: 'Stage 2 · Heavy Rescue', vehicle: '10-Wheeler · Heavy Traffic', note: 'Next build phase' },
-  3: { title: 'Stage 3 · Air Ambulance', vehicle: 'Helicopter · Rooftop Helipads', note: 'Next build phase' },
-};
+const LEVELS_PER_PAGE = 25;
+
+function difficultyTone(tierIdx: number): string {
+  if (tierIdx <= 1) return 'text-emerald-300';
+  if (tierIdx <= 3) return 'text-sky-300';
+  if (tierIdx <= 5) return 'text-amber-300';
+  if (tierIdx <= 7) return 'text-orange-300';
+  return 'text-red-300';
+}
 
 export function LevelSelect({ save, onSelectLevel, onBack }: LevelSelectProps) {
-  const [stage, setStage] = useState<StageNumber>(1);
-  const stageLevels = LEVELS.filter((l) => l.stage === stage);
-  const meta = STAGE_META[stage];
+  const highest = Math.max(1, Math.min(TOTAL_LEVELS, save.highestUnlockedLevel || 1));
+  const initialTier = Math.min(9, Math.floor((highest - 1) / 100));
+  const initialPage = Math.floor(((highest - 1) % 100) / LEVELS_PER_PAGE);
+
+  const [tierIdx, setTierIdx] = useState<number>(initialTier);
+  const [pageIdx, setPageIdx] = useState<number>(initialPage);
+  const [jumpInput, setJumpInput] = useState<string>('');
+
+  const tier = LEVEL_TIERS[tierIdx];
+  const startIdx = tierIdx * 100 + pageIdx * LEVELS_PER_PAGE;
+  const pageLevels = LEVELS.slice(startIdx, startIdx + LEVELS_PER_PAGE);
+
+  const handleJump = (e: React.FormEvent) => {
+    e.preventDefault();
+    const num = Math.floor(Number(jumpInput));
+    if (!Number.isFinite(num) || num < 1 || num > TOTAL_LEVELS) return;
+    const t = Math.min(9, Math.floor((num - 1) / 100));
+    const p = Math.floor(((num - 1) % 100) / LEVELS_PER_PAGE);
+    setTierIdx(t);
+    setPageIdx(p);
+    setJumpInput('');
+    if (num <= highest) {
+      onSelectLevel(getLevelByNumber(num));
+    }
+  };
 
   return (
-    <div className="fixed inset-0 z-20 flex flex-col p-4 sm:p-6 bg-slate-950/78">
-      <div className="flex items-center justify-between gap-3 mb-4">
-        <div className="flex items-center gap-3">
+    <div className="fixed inset-0 z-20 flex flex-col p-3 sm:p-5 bg-slate-950/88">
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <div className="flex items-center gap-2.5">
           <button
             type="button"
             onClick={onBack}
-            className="h-10 px-3 rounded-lg bg-slate-900 border border-white/20 text-white flex items-center gap-1.5 text-sm font-semibold hover:bg-slate-800 cursor-pointer"
+            className="h-9 px-3 rounded-lg bg-slate-900 border border-white/20 text-white flex items-center gap-1.5 text-sm font-semibold hover:bg-slate-800 cursor-pointer"
           >
             <ArrowLeft className="w-4 h-4" />
             <span>Back</span>
           </button>
-          <h2 className="font-display text-2xl font-bold text-white">Select Mission</h2>
+          <div>
+            <h2 className="font-display text-xl sm:text-2xl font-bold text-white leading-none">
+              Select Level (1–{TOTAL_LEVELS})
+            </h2>
+            <div className="text-[11px] text-emerald-300 font-semibold mt-0.5 tabular-nums">
+              Unlocked: {highest} / {TOTAL_LEVELS}
+            </div>
+          </div>
         </div>
 
-        <div className="px-3 py-1.5 rounded-lg bg-slate-900 border border-white/15 flex items-center gap-1.5">
-          <Coins className="w-4 h-4 text-amber-400" />
-          <span className="font-display font-bold tabular-nums text-amber-300">{save.coins}</span>
+        <div className="flex items-center gap-2">
+          <form onSubmit={handleJump} className="flex items-center gap-1">
+            <input
+              type="number"
+              min={1}
+              max={TOTAL_LEVELS}
+              value={jumpInput}
+              onChange={(e) => setJumpInput(e.target.value)}
+              placeholder="Jump #"
+              className="w-20 h-9 px-2 rounded-lg bg-slate-900 border border-white/20 text-white text-xs tabular-nums placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
+            />
+            <button
+              type="submit"
+              className="h-9 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-white/15 text-xs font-semibold text-white cursor-pointer"
+            >
+              Go
+            </button>
+          </form>
+          <div className="h-9 px-3 rounded-lg bg-slate-900 border border-white/15 flex items-center gap-1.5">
+            <Coins className="w-4 h-4 text-amber-400" />
+            <span className="font-display font-bold tabular-nums text-amber-300">{save.coins}</span>
+          </div>
         </div>
       </div>
 
-      {/* Stage selector tabs */}
-      <div className="flex items-center gap-2 mb-3 overflow-x-auto">
-        {([1, 2, 3] as StageNumber[]).map((st) => (
-          <button
-            key={st}
-            type="button"
-            onClick={() => setStage(st)}
-            className={`px-4 py-2 rounded-lg text-sm font-semibold whitespace-nowrap border transition cursor-pointer ${
-              stage === st
-                ? 'bg-red-600 border-red-400 text-white'
-                : 'bg-slate-900 border-white/15 text-slate-300 hover:bg-slate-800'
-            }`}
-          >
-            Stage {st}
-          </button>
-        ))}
-        <span className="text-xs text-slate-300 pl-2 whitespace-nowrap">
-          {meta.vehicle} · {meta.note}
-        </span>
+      {/* 10 Difficulty Tier Tabs (1-100 .. 901-1000) */}
+      <div className="flex items-center gap-1.5 mb-2.5 overflow-x-auto pb-1">
+        {LEVEL_TIERS.map((t) => {
+          const active = t.index === tierIdx;
+          const unlocked = highest >= t.start;
+          return (
+            <button
+              key={t.index}
+              type="button"
+              onClick={() => {
+                setTierIdx(t.index);
+                setPageIdx(0);
+              }}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap border transition cursor-pointer shrink-0 ${
+                active
+                  ? 'bg-red-600 border-red-400 text-white'
+                  : unlocked
+                  ? 'bg-slate-900 border-white/20 text-slate-200 hover:bg-slate-800'
+                  : 'bg-slate-900/60 border-white/10 text-slate-500 hover:bg-slate-800/70'
+              }`}
+            >
+              {t.start}–{t.end}
+            </button>
+          );
+        })}
       </div>
 
-      {/* Grid of 5 levels */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 overflow-y-auto pb-4">
-        {stageLevels.map((lvl) => {
-          const playable = lvl.availableNow && save.unlockedLevelIds.includes(lvl.id);
+      {/* Tier Info + Page Selector (4 pages x 25 = 100 levels per tier) */}
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5 text-xs">
+        <div className="flex items-center gap-2">
+          <span className="font-display text-sm font-bold text-white">{tier.name}</span>
+          <span className={`font-semibold ${difficultyTone(tierIdx)}`}>· {tier.difficulty}</span>
+          <span className="text-slate-400 hidden sm:inline">
+            · Levels {startIdx + 1}–{startIdx + pageLevels.length}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          {[0, 1, 2, 3].map((p) => {
+            const pStart = tierIdx * 100 + p * LEVELS_PER_PAGE + 1;
+            const pEnd = pStart + LEVELS_PER_PAGE - 1;
+            return (
+              <button
+                key={p}
+                type="button"
+                onClick={() => setPageIdx(p)}
+                className={`px-2.5 py-1 rounded text-[11px] font-semibold tabular-nums border cursor-pointer transition ${
+                  pageIdx === p
+                    ? 'bg-amber-400 text-slate-950 border-amber-300'
+                    : 'bg-slate-900 text-slate-300 border-white/15 hover:bg-slate-800'
+                }`}
+              >
+                {pStart}–{pEnd}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Compact Responsive Grid of 25 Levels */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2 overflow-y-auto pb-4 pr-1">
+        {pageLevels.map((lvl) => {
+          const unlocked = lvl.level <= highest;
+          const isCurrent = lvl.level === highest;
           const best = save.bestTimes[lvl.id];
+          const cleared = best !== undefined;
           return (
             <button
               key={lvl.id}
               type="button"
-              disabled={!playable}
-              onClick={() => playable && onSelectLevel(lvl)}
-              className={`text-left p-4 rounded-xl border flex flex-col justify-between gap-3 transition ${
-                playable
-                  ? 'bg-slate-900/95 border-emerald-400/60 hover:bg-slate-800 cursor-pointer shadow-lg'
-                  : 'bg-slate-900/65 border-white/10 opacity-65 cursor-not-allowed'
+              disabled={!unlocked}
+              onClick={() => unlocked && onSelectLevel(lvl)}
+              className={`text-left p-2.5 rounded-xl border flex flex-col justify-between gap-1.5 transition ${
+                isCurrent
+                  ? 'bg-slate-900 border-amber-400 ring-1 ring-amber-400/50 hover:bg-slate-800 cursor-pointer shadow-lg'
+                  : cleared
+                  ? 'bg-slate-900/95 border-emerald-400/55 hover:bg-slate-800 cursor-pointer'
+                  : unlocked
+                  ? 'bg-slate-900/90 border-white/20 hover:bg-slate-800 cursor-pointer'
+                  : 'bg-slate-900/55 border-white/10 opacity-55 cursor-not-allowed'
               }`}
             >
-              <div>
-                <div className="flex items-center justify-between text-xs text-slate-400 mb-1">
-                  <span>Level {lvl.level}</span>
-                  {!playable && <Lock className="w-3.5 h-3.5" />}
-                  {playable && <span className="text-emerald-400 font-semibold">Playable</span>}
-                </div>
-                <div className="font-display text-lg font-bold text-white leading-tight">{lvl.title}</div>
-                <p className="text-xs text-slate-300 mt-1.5 leading-snug">{lvl.description}</p>
+              <div className="flex items-center justify-between gap-1">
+                <span className="font-display text-sm font-bold text-white tabular-nums">
+                  L{lvl.level}
+                </span>
+                {!unlocked ? (
+                  <Lock className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                ) : cleared ? (
+                  <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                ) : (
+                  <span className="text-[10px] font-bold text-amber-300">GO</span>
+                )}
               </div>
-              <div className="pt-2 border-t border-white/10 flex items-center justify-between text-xs tabular-nums">
-                <span className="text-amber-300 font-semibold">{lvl.baseReward} coins</span>
-                <span className="text-slate-400">{best ? `Best ${best}s` : `${lvl.timeLimitSec}s limit`}</span>
+              <div className="text-[11px] text-slate-300 truncate leading-tight">
+                {lvl.recommendedTime === 'night' ? 'Night · ' : ''}
+                {lvl.timeLimitSec}s · {lvl.trafficSpeedMult}×
+              </div>
+              <div className="flex items-center justify-between text-[10px] tabular-nums pt-1 border-t border-white/10">
+                <span className="text-amber-300 font-semibold">{lvl.baseReward}c</span>
+                <span className={cleared ? 'text-emerald-300' : 'text-slate-400'}>
+                  {cleared ? `${best}s` : `${Math.round(lvl.fuelBurnMult * 100)}% fuel`}
+                </span>
               </div>
             </button>
           );
@@ -382,9 +492,12 @@ interface SettingsScreenProps {
 }
 
 export function SettingsScreen({ settings, onUpdate, onResetSave, onBack }: SettingsScreenProps) {
+  const steeringPct = Math.round(settings.steeringScale * 100);
+  const fontPct = Math.round(settings.fontScale * 100);
+
   return (
-    <div className="fixed inset-0 z-20 flex items-center justify-center p-4 bg-slate-950/78">
-      <div className="w-full max-w-md rounded-xl bg-slate-900 border border-white/15 p-5 shadow-2xl">
+    <div className="fixed inset-0 z-20 flex items-center justify-center p-3 sm:p-4 bg-slate-950/78">
+      <div className="w-full max-w-md max-h-[92dvh] overflow-y-auto rounded-xl bg-slate-900 border border-white/15 p-4 sm:p-5 shadow-2xl">
         <div className="flex items-center justify-between mb-4">
           <h2 className="font-display text-2xl font-bold text-white">Settings</h2>
           <button
@@ -435,6 +548,90 @@ export function SettingsScreen({ settings, onUpdate, onResetSave, onBack }: Sett
                 Mobile Tilt
               </button>
             </div>
+          </div>
+
+          {/* Steering Size (Wheel & Arrow Buttons Small / Normal / Large) */}
+          <div>
+            <div className="flex items-center justify-between text-sm text-slate-200 mb-1.5">
+              <span className="font-semibold">Steering Size</span>
+              <span className="font-display tabular-nums text-xs text-amber-300 font-bold">
+                {steeringPct}%
+              </span>
+            </div>
+            <div className="grid grid-cols-3 gap-1.5 mb-2">
+              {[
+                { label: 'Small', value: 0.75 },
+                { label: 'Normal', value: 1.0 },
+                { label: 'Large', value: 1.35 },
+              ].map((preset) => {
+                const active = Math.abs(settings.steeringScale - preset.value) < 0.04;
+                return (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() => onUpdate({ steeringScale: preset.value })}
+                    className={`py-1.5 rounded-lg border text-xs font-semibold cursor-pointer transition ${
+                      active
+                        ? 'bg-amber-400 border-amber-200 text-slate-950'
+                        : 'bg-slate-800 border-white/15 text-slate-300 hover:bg-slate-700'
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+            </div>
+            <input
+              type="range"
+              min={0.7}
+              max={1.5}
+              step={0.05}
+              value={settings.steeringScale}
+              onChange={(e) => onUpdate({ steeringScale: Number(e.target.value) })}
+              className="game-slider w-full"
+            />
+          </div>
+
+          {/* UI Font / Text Size (Small / Normal / Large) */}
+          <div>
+            <div className="flex items-center justify-between text-sm text-slate-200 mb-1.5">
+              <span className="font-semibold">Game Font Size</span>
+              <span className="font-display tabular-nums text-xs text-sky-300 font-bold">
+                {fontPct}%
+              </span>
+            </div>
+            <div className="grid grid-cols-3 gap-1.5 mb-2">
+              {[
+                { label: 'Small', value: 0.85 },
+                { label: 'Normal', value: 1.0 },
+                { label: 'Large', value: 1.2 },
+              ].map((preset) => {
+                const active = Math.abs(settings.fontScale - preset.value) < 0.03;
+                return (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() => onUpdate({ fontScale: preset.value })}
+                    className={`py-1.5 rounded-lg border text-xs font-semibold cursor-pointer transition ${
+                      active
+                        ? 'bg-sky-400 border-sky-200 text-slate-950'
+                        : 'bg-slate-800 border-white/15 text-slate-300 hover:bg-slate-700'
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+            </div>
+            <input
+              type="range"
+              min={0.85}
+              max={1.25}
+              step={0.05}
+              value={settings.fontScale}
+              onChange={(e) => onUpdate({ fontScale: Number(e.target.value) })}
+              className="game-slider w-full"
+            />
           </div>
 
           {/* Volume */}
@@ -550,11 +747,13 @@ export function PauseMenu({ onResume, onRestart, onOpenSettings, onMainMenu }: P
 interface ResultScreenProps {
   result: MissionResult;
   onReplay: () => void;
+  onNextLevel?: () => void;
   onMenu: () => void;
 }
 
-export function MissionResultScreen({ result, onReplay, onMenu }: ResultScreenProps) {
+export function MissionResultScreen({ result, onReplay, onNextLevel, onMenu }: ResultScreenProps) {
   const isWin = result.success;
+  const hasNext = isWin && onNextLevel && result.level < TOTAL_LEVELS;
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-slate-950/80">
       <div className="w-full max-w-md rounded-xl bg-slate-900 border border-white/20 p-5 shadow-2xl">
@@ -574,7 +773,7 @@ export function MissionResultScreen({ result, onReplay, onMenu }: ResultScreenPr
           </div>
           <div>
             <div className="text-xs text-slate-400">
-              Ambulance 101 · Stage {result.stage} · Level {result.level}
+              Ambulance 101 · Level {result.level} / {TOTAL_LEVELS}
             </div>
             <h2 className="font-display text-2xl font-bold text-white leading-none">
               {isWin ? 'Mission Complete' : result.failReason === 'accident' ? 'Game Over' : 'Mission Failed'}
@@ -644,20 +843,29 @@ export function MissionResultScreen({ result, onReplay, onMenu }: ResultScreenPr
           )}
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2">
+          {hasNext && (
+            <button
+              type="button"
+              onClick={onNextLevel}
+              className="flex-1 h-11 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold cursor-pointer"
+            >
+              Next: L{result.level + 1} →
+            </button>
+          )}
           <button
             type="button"
             onClick={onReplay}
             className="flex-1 h-11 rounded-lg bg-red-600 hover:bg-red-500 text-white font-bold cursor-pointer"
           >
-            {isWin ? 'Play Again' : 'Try Again'}
+            {isWin ? 'Replay' : 'Try Again'}
           </button>
           <button
             type="button"
             onClick={onMenu}
-            className="flex-1 h-11 rounded-lg bg-slate-800 hover:bg-slate-700 text-white font-semibold cursor-pointer"
+            className="px-4 h-11 rounded-lg bg-slate-800 hover:bg-slate-700 text-white font-semibold cursor-pointer"
           >
-            Main Menu
+            Menu
           </button>
         </div>
       </div>

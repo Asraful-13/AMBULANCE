@@ -108,121 +108,160 @@ export interface LevelDefinition {
   patientPos: { x: number; z: number };
   hospitalDropPos: { x: number; z: number };
   availableNow: boolean;
+  tierName: string;
+  difficultyLabel: string;
+  trafficSpeedMult: number;
+  fuelBurnMult: number;
+  penaltyMult: number;
+  recommendedTime: 'auto' | 'day' | 'night';
 }
 
-export const LEVELS: LevelDefinition[] = [
-  // Stage 1 — 4-wheeler ambulance, light traffic (long highway run, only 2 easy turns!)
-  {
-    id: 's1_l1',
-    stage: 1,
-    level: 1,
-    title: 'Highway Express',
-    description: 'Cruise north on the long East Avenue, pick up the patient, then rush straight to City Hospital.',
-    vehicleId: 'ambulance_4w',
-    timeLimitSec: 240,
-    baseReward: 350,
-    trafficDensity: 'light',
-    startPos: { x: 153.5, z: 426, yaw: 0 }, // Ambulance 101 & Taxi Stand launch bay (East Highway South)
-    patientPos: { x: -24, z: -12 }, // Central Boulevard roadside bay
-    hospitalDropPos: { x: 158, z: -340 }, // City Hospital Emergency Bay (East Highway north)
-    availableNow: true,
-  },
-  {
-    id: 's1_l2',
-    stage: 1,
-    level: 2,
-    title: 'West Avenue Run',
-    description: 'Long straight dispatch up the West Highway.',
-    vehicleId: 'ambulance_4w',
-    timeLimitSec: 230,
-    baseReward: 400,
-    trafficDensity: 'light',
-    startPos: { x: 153.5, z: 426, yaw: 0 },
-    patientPos: { x: -136.2, z: 120 },
-    hospitalDropPos: { x: 158, z: -340 },
-    availableNow: false,
-  },
-  {
-    id: 's1_l3',
-    stage: 1,
-    level: 3,
-    title: 'Factory Corridor',
-    description: 'Smooth avenue cruise from the south industrial belt.',
-    vehicleId: 'ambulance_4w',
-    timeLimitSec: 220,
-    baseReward: 450,
-    trafficDensity: 'light',
-    startPos: { x: 153.5, z: 426, yaw: 0 },
-    patientPos: { x: -136.2, z: -160 },
-    hospitalDropPos: { x: 158, z: -340 },
-    availableNow: false,
-  },
-  {
-    id: 's1_l4',
-    stage: 1,
-    level: 4,
-    title: 'Central Boulevard',
-    description: 'Fast highway pickup through busy signal crossings.',
-    vehicleId: 'ambulance_4w',
-    timeLimitSec: 210,
-    baseReward: 500,
-    trafficDensity: 'light',
-    startPos: { x: 153.5, z: 426, yaw: 0 },
-    patientPos: { x: -40, z: -268 },
-    hospitalDropPos: { x: 158, z: -340 },
-    availableNow: false,
-  },
-  {
-    id: 's1_l5',
-    stage: 1,
-    level: 5,
-    title: 'Full City Marathon',
-    description: 'End-to-end express run spanning the entire 1 km highway.',
-    vehicleId: 'ambulance_4w',
-    timeLimitSec: 200,
-    baseReward: 600,
-    trafficDensity: 'light',
-    startPos: { x: 153.5, z: 426, yaw: 0 },
-    patientPos: { x: -136.2, z: -410 },
-    hospitalDropPos: { x: 158, z: -340 },
-    availableNow: false,
-  },
-  // Stage 2 — 10-wheeler ambulance, heavy traffic
-  ...Array.from({ length: 5 }, (_, idx): LevelDefinition => ({
-    id: `s2_l${idx + 1}`,
-    stage: 2,
-    level: idx + 1,
-    title: `Heavy Gridlock ${idx + 1}`,
-    description: '10-wheeler heavy rescue rig along congested express highways.',
-    vehicleId: 'ambulance_10w',
-    timeLimitSec: Math.max(180, 240 - idx * 12),
-    baseReward: 600 + idx * 100,
-    trafficDensity: 'heavy',
-    startPos: { x: 153.5, z: 426, yaw: 0 },
-    patientPos: { x: -24, z: -12 },
-    hospitalDropPos: { x: 158, z: -340 },
-    availableNow: false,
-  })),
-  // Stage 3 — air ambulance helicopter
-  ...Array.from({ length: 5 }, (_, idx): LevelDefinition => ({
-    id: `s3_l${idx + 1}`,
-    stage: 3,
-    level: idx + 1,
-    title: `Rooftop Airlift ${idx + 1}`,
-    description: 'Fly over the skyline and land cleanly on the hospital helipad.',
-    vehicleId: 'air_helicopter',
-    timeLimitSec: Math.max(120, 170 - idx * 10),
-    baseReward: 850 + idx * 125,
-    trafficDensity: 'aerial',
-    startPos: { x: 202, z: -340, yaw: 0 },
-    patientPos: { x: -140, z: 260 },
-    hospitalDropPos: { x: 202, z: -340 },
-    availableNow: false,
-  })),
+export const TOTAL_LEVELS = 1000;
+
+export interface LevelTierInfo {
+  index: number; // 0..9
+  start: number;
+  end: number;
+  name: string;
+  difficulty: string;
+}
+
+export const LEVEL_TIERS: LevelTierInfo[] = [
+  { index: 0, start: 1, end: 100, name: 'Rookie', difficulty: 'Easy' },
+  { index: 1, start: 101, end: 200, name: 'City Driver', difficulty: 'Normal' },
+  { index: 2, start: 201, end: 300, name: 'Rush Hour', difficulty: 'Moderate' },
+  { index: 3, start: 301, end: 400, name: 'Metro Pro', difficulty: 'Challenging' },
+  { index: 4, start: 401, end: 500, name: 'Night Shift', difficulty: 'Hard' },
+  { index: 5, start: 501, end: 600, name: 'Gridlock', difficulty: 'Very Hard' },
+  { index: 6, start: 601, end: 700, name: 'Express EMS', difficulty: 'Intense' },
+  { index: 7, start: 701, end: 800, name: 'Code Red', difficulty: 'Extreme' },
+  { index: 8, start: 801, end: 900, name: 'Master Medic', difficulty: 'Elite' },
+  { index: 9, start: 901, end: 1000, name: 'Legend 101', difficulty: 'Legend' },
 ];
+
+// 30 verified open roadside pickup spots (zero overlap with buildings, guardrails,
+// blockers, police posts, river, rail tracks, fuel pumps, stand, or intersections)
+const PICKUP_POOL: Array<{ label: string; x: number; z: number; zone: 'near' | 'mid' | 'far' }> = [
+  // Near / Central (~790-1190m round trip)
+  { label: 'Central Boulevard', x: -24, z: -12, zone: 'near' },
+  { label: 'South Market Rd', x: 32, z: 272, zone: 'near' },
+  { label: 'East Mid Plaza', x: 143.8, z: 112, zone: 'near' },
+  { label: 'Civic Plaza West', x: -58, z: 12, zone: 'near' },
+  { label: 'East Park Cross', x: 52, z: -12, zone: 'near' },
+  { label: 'South Avenue Hub', x: -42, z: 248, zone: 'near' },
+  { label: 'East Hwy Gate', x: 136.2, z: 322, zone: 'near' },
+  { label: 'Central Arcade', x: 86, z: 12, zone: 'near' },
+  { label: 'North Link East', x: 42, z: -272, zone: 'near' },
+  { label: 'North Link West', x: -40, z: -272, zone: 'near' },
+  // Medium (~910-1365m round trip)
+  { label: 'West Avenue Run', x: -136.2, z: 120, zone: 'mid' },
+  { label: 'West Central Stop', x: -143.8, z: -48, zone: 'mid' },
+  { label: 'South Ring Mid', x: -28, z: 498, zone: 'mid' },
+  { label: 'East Ring Junction', x: 64, z: 482, zone: 'mid' },
+  { label: 'Factory Corridor', x: -136.2, z: -190, zone: 'mid' },
+  { label: 'West Crossway', x: -82, z: 272, zone: 'mid' },
+  { label: 'North Crossing', x: 84, z: -248, zone: 'mid' },
+  { label: 'West Express South', x: -143.8, z: 332, zone: 'mid' },
+  { label: 'South Ring West', x: -78, z: 478, zone: 'mid' },
+  { label: 'East Blvd South', x: 136.2, z: 54, zone: 'mid' },
+  // Far Outer Ring (~1365-1820m round trip)
+  { label: 'North Industrial', x: -136.2, z: -380, zone: 'far' },
+  { label: 'West River South', x: -143.8, z: -308, zone: 'far' },
+  { label: 'South Outer Ring', x: -38, z: 708, zone: 'far' },
+  { label: 'East Outer Ring', x: 68, z: 732, zone: 'far' },
+  { label: 'Far South West', x: -136.2, z: 582, zone: 'far' },
+  { label: 'North Riverfront', x: -42, z: -613, zone: 'far' },
+  { label: 'East Riverfront', x: 68, z: -637, zone: 'far' },
+  { label: 'Far North West', x: -136.2, z: -575, zone: 'far' },
+  { label: 'Upper Ring West', x: -56, z: -728, zone: 'far' },
+  { label: 'Upper Ring East', x: 58, z: -752, zone: 'far' },
+];
+
+const STAND_START = { x: 153.5, z: 426, yaw: 0 };
+const HOSPITAL_DROP = { x: 158, z: -340 };
+
+export const LEVELS: LevelDefinition[] = Array.from({ length: TOTAL_LEVELS }, (_, idx): LevelDefinition => {
+  const num = idx + 1;
+  const progress = idx / (TOTAL_LEVELS - 1); // 0.000 at L1 -> 1.000 at L1000
+  const tierIdx = Math.min(9, Math.floor(idx / 100));
+  const tier = LEVEL_TIERS[tierIdx];
+
+  // Gradually shift pickup pool from central spots (L1..20) toward full-city & far ring routes (L500..1000)
+  let spot;
+  if (num === 1) {
+    spot = PICKUP_POOL[0];
+  } else if (num <= 25) {
+    spot = PICKUP_POOL[(idx * 3) % 10];
+  } else if (num <= 120) {
+    spot = PICKUP_POOL[(idx * 7) % 20];
+  } else if (num <= 450) {
+    spot = PICKUP_POOL[(idx * 11) % PICKUP_POOL.length];
+  } else {
+    // High levels favor medium and far outer-ring dispatches
+    const poolSlice = num <= 750 ? PICKUP_POOL.slice(10) : PICKUP_POOL.slice(20);
+    spot = poolSlice[(idx * 13) % poolSlice.length];
+  }
+
+  // Exact Manhattan road distance (stand -> patient -> hospital) guarantees fair time limits
+  const distToPatient = Math.abs(spot.x - STAND_START.x) + Math.abs(spot.z - STAND_START.z);
+  const distToHospital = Math.abs(spot.x - HOSPITAL_DROP.x) + Math.abs(spot.z - HOSPITAL_DROP.z);
+  const totalRoadDist = distToPatient + distToHospital;
+
+  // Target average driving speed climbs gently from ~8.5 m/s (L1, generous) to ~15.8 m/s (L1000, tight)
+  const targetAvgSpeed = 8.4 + progress * 7.4;
+  const bufferSec = Math.max(16, Math.round(92 * (1 - progress * 0.82)));
+  const rawTime = Math.round(totalRoadDist / targetAvgSpeed + bufferSec);
+  const timeLimitSec = num === 1 ? 240 : Math.max(78, Math.min(270, rawTime));
+
+  // Milestone coin spikes every 10, 50, and 100 levels
+  const milestoneBonus = num % 100 === 0 ? 500 : num % 50 === 0 ? 220 : num % 10 === 0 ? 80 : 0;
+  const baseReward = Math.round(350 + progress * 2150 + milestoneBonus);
+
+  // Night shift mixes in from Level 150+, becomes dominant in Tier 5 (Night Shift) & high tiers
+  const recommendedTime: 'auto' | 'day' | 'night' =
+    num < 120
+      ? 'day'
+      : tierIdx === 4
+      ? 'night'
+      : num % 4 === 0 && num >= 200
+      ? 'night'
+      : 'auto';
+
+  const shiftLabel = recommendedTime === 'night' ? 'Night ' : '';
+  const description = `${shiftLabel}dispatch to ${spot.label} (${Math.round(totalRoadDist)}m route) · ${tier.difficulty} traffic & timer.`;
+
+  return {
+    id: num <= 5 ? `s1_l${num}` : `lvl_${num}`,
+    stage: 1,
+    level: num,
+    title: num === 1 ? 'Highway Express' : `${tier.name} · ${spot.label}`,
+    description,
+    vehicleId: 'ambulance_4w',
+    timeLimitSec,
+    baseReward,
+    trafficDensity: num <= 60 ? 'light' : 'heavy',
+    startPos: { ...STAND_START },
+    patientPos: { x: spot.x, z: spot.z },
+    hospitalDropPos: { ...HOSPITAL_DROP },
+    availableNow: true,
+    tierName: tier.name,
+    difficultyLabel: tier.difficulty,
+    trafficSpeedMult: Number((0.90 + progress * 0.58).toFixed(2)),
+    fuelBurnMult: Number((1.00 + progress * 0.85).toFixed(2)),
+    penaltyMult: Number((1.00 + progress * 1.00).toFixed(2)),
+    recommendedTime,
+  };
+});
+
+export function getLevelByNumber(levelNum: number): LevelDefinition {
+  const clamped = Math.max(1, Math.min(TOTAL_LEVELS, Math.floor(levelNum)));
+  return LEVELS[clamped - 1];
+}
 
 export interface GameSettings {
   steeringMode: SteeringMode;
+  steeringScale: number; // 0.7 to 1.5
+  fontScale: number; // 0.85 to 1.25
   volume: number; // 0 to 1
   muted: boolean;
   steeringSensitivity: number; // 0.6 to 1.5
@@ -231,6 +270,7 @@ export interface GameSettings {
 
 export interface SaveData {
   coins: number;
+  highestUnlockedLevel: number; // 1..1000
   unlockedLevelIds: string[];
   ownedVehicles: VehicleId[];
   selectedVehicle: VehicleId;
@@ -328,4 +368,5 @@ export interface HudSnapshot {
   fuelStationName: string | null;
   refuelCostCoins: number;
   nearestFuelDistM: number;
+  levelNumber: number;
 }

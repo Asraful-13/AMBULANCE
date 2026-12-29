@@ -2,11 +2,12 @@ import React, { useRef, useState } from 'react';
 
 interface SteeringWheelProps {
   onChange: (value: number) => void; // -1 (left) to +1 (right)
+  scale?: number;
 }
 
 const MAX_DEG = 105;
 
-export function SteeringWheel({ onChange }: SteeringWheelProps) {
+export function SteeringWheel({ onChange, scale = 1 }: SteeringWheelProps) {
   const wheelRef = useRef<HTMLDivElement | null>(null);
   const activePointerId = useRef<number | null>(null);
   const startAngleRef = useRef<number>(0);
@@ -53,6 +54,8 @@ export function SteeringWheel({ onChange }: SteeringWheelProps) {
     onChange(0);
   };
 
+  const wheelPx = Math.round(132 * Math.max(0.7, Math.min(1.5, scale)));
+
   return (
     <div
       ref={wheelRef}
@@ -65,8 +68,10 @@ export function SteeringWheel({ onChange }: SteeringWheelProps) {
       aria-valuemin={-100}
       aria-valuemax={100}
       aria-valuenow={Math.round((deg / MAX_DEG) * 100)}
-      className="touch-game relative w-[124px] h-[124px] sm:w-[138px] sm:h-[138px] rounded-full cursor-grab active:cursor-grabbing flex items-center justify-center"
+      className="touch-game relative rounded-full cursor-grab active:cursor-grabbing flex items-center justify-center"
       style={{
+        width: `${wheelPx}px`,
+        height: `${wheelPx}px`,
         transform: `rotate(${deg}deg)`,
         transition: activePointerId.current === null ? 'transform 160ms ease-out' : 'none',
       }}

@@ -20,8 +20,10 @@ import {
   MissionResult,
   SaveData,
   ScreenId,
+  TOTAL_LEVELS,
   VEHICLE_CATALOG,
   VehicleId,
+  getLevelByNumber,
 } from './game/types';
 
 const INITIAL_HUD: HudSnapshot = {
@@ -66,6 +68,7 @@ const INITIAL_HUD: HudSnapshot = {
   fuelStationName: null,
   refuelCostCoins: 0,
   nearestFuelDistM: 0,
+  levelNumber: 1,
 };
 
 export default function App() {
@@ -116,9 +119,16 @@ export default function App() {
           const prevBest = prev.bestTimes[res.levelId];
           const isNewBest = prevBest === undefined || res.timeTakenSec < prevBest;
           res.isNewBest = isNewBest;
+          const nextUnlock = Math.min(TOTAL_LEVELS, res.level + 1);
           return {
             ...prev,
             coins: prev.coins + res.totalCoinsEarned,
+            highestUnlockedLevel: Math.max(prev.highestUnlockedLevel || 1, nextUnlock),
+            unlockedLevelIds: prev.unlockedLevelIds.includes(`lvl_${nextUnlock}`)
+              ? prev.unlockedLevelIds
+              : prev.unlockedLevelIds.length < 30
+              ? [...prev.unlockedLevelIds, nextUnlock <= 5 ? `s1_l${nextUnlock}` : `lvl_${nextUnlock}`]
+              : prev.unlockedLevelIds,
             bestTimes: isNewBest
               ? { ...prev.bestTimes, [res.levelId]: res.timeTakenSec }
               : prev.bestTimes,
@@ -161,6 +171,15 @@ export default function App() {
       window.removeEventListener('orientationchange', check);
     };
   }, []);
+
+  // Apply customizable UI font size across menus and HUD
+  useEffect(() => {
+    const scale = Math.max(0.85, Math.min(1.25, save.settings.fontScale || 1));
+    document.documentElement.style.fontSize = `${(16 * scale).toFixed(2)}px`;
+    return () => {
+      document.documentElement.style.fontSize = '16px';
+    };
+  }, [save.settings.fontScale]);
 
   // Keyboard controls for desktop testing & play
   useEffect(() => {
@@ -386,6 +405,7 @@ export default function App() {
           hud={hud}
           totalCoins={save.coins}
           steeringMode={save.settings.steeringMode}
+          steeringScale={save.settings.steeringScale}
           showKeyHints={save.settings.showKeyHints}
           onControl={handleControl}
           onStartEngine={() => engineRef.current?.startEngine()}
@@ -408,7 +428,8 @@ export default function App() {
       {screen === 'menu' && (
         <MainMenu
           coins={save.coins}
-          onPlayQuick={() => startLevel(LEVELS[0])}
+          currentLevel={save.highestUnlockedLevel || 1}
+          onPlayQuick={() => startLevel(getLevelByNumber(save.highestUnlockedLevel || 1))}
           onOpenLevels={() => setScreen('levels')}
           onOpenGarage={() => setScreen('garage')}
           onOpenSettings={() => setScreen('settings')}
@@ -460,6 +481,11 @@ export default function App() {
         <MissionResultScreen
           result={result}
           onReplay={() => startLevel(activeLevel)}
+          onNextLevel={
+            result.success && result.level < TOTAL_LEVELS
+              ? () => startLevel(getLevelByNumber(result.level + 1))
+              : undefined
+          }
           onMenu={() => setScreen('menu')}
         />
       )}

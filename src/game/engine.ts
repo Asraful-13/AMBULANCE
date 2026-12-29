@@ -7,9 +7,10 @@ import {
   FUEL_STATIONS,
   INTERSECTIONS,
   LANE_OFFSET,
-  PULLOVER_OFFSET,
+  POLICE_POSTS,
   RAIL_CROSSINGS,
   RAIL_TRACK_Z,
+  ROAD_BLOCKERS,
   ROAD_EXTENT_X,
   ROAD_EXTENT_Z,
   ROAD_HALF,
@@ -70,6 +71,16 @@ interface TrafficAgent {
   laneKey: string;
   tailMesh?: THREE.Mesh;
   headPoolMesh?: THREE.Mesh;
+  wheels: Array<{ mesh: THREE.Object3D; radius: number }>;
+  baseYaw: number;
+}
+
+interface LaneHazard {
+  s: number;
+  halfLen: number;
+  innerEdge: number; // distance from road center to innermost edge of cones/officer
+  capSpeed: number;
+  kind: 'work' | 'police';
 }
 
 const TRAFFIC_COLORS = [
@@ -280,6 +291,7 @@ export class AmbulanceGameEngine {
 
   private traffic: TrafficAgent[] = [];
   private laneBuckets = new Map<string, TrafficAgent[]>();
+  private laneHazards = new Map<string, LaneHazard[]>();
   private intersectionMap = new Map<string, (typeof INTERSECTIONS)[number]>();
   private trafficGroup: THREE.Group;
   private crashSparks: CrashSpark[] = [];
@@ -361,6 +373,9 @@ export class AmbulanceGameEngine {
   };
 
   // Mission state
+  private activeTrafficSpeedMult = 1;
+  private activeFuelBurnMult = 1;
+  private activePenaltyMult = 1;
   private phase: MissionPhase = 'to_patient';
   private timeRemainingSec = 240;
   private missionElapsedSec = 0;
@@ -465,6 +480,61 @@ export class AmbulanceGameEngine {
     for (let i = 0; i < INTERSECTIONS.length; i++) {
       const node = INTERSECTIONS[i];
       this.intersectionMap.set(`${node.x}_${node.z}`, node);
+    }
+
+    // Precompute road-work barricades & police checkpoint hazards per road side
+    // so traffic cars smoothly steer around them on the open inner lane side.
+    const pushHazard = (axis: 'x' | 'z', roadCoord: number, sideSign: number, h: LaneHazard) => {
+      const key = `${axis}_${roadCoord}_${sideSign}`;
+      let list = this.laneHazards.get(key);
+      if (!list) {
+        list = [];
+        this.laneHazards.set(key, list);
+      }
+      list.push(h);
+    };
+    const nearest = (arr: readonly number[], val: number): number => {
+      let best = arr[0];
+      let bestD = Math.abs(val - best);
+      for (let i = 1; i < arr.length; i++) {
+        const d = Math.abs(val - arr[i]);
+        if (d < bestD) {
+          bestD = d;
+          best = arr[i];
+        }
+      }
+      return best;
+    };
+    for (const b of ROAD_BLOCKERS) {
+      const isNS = Math.abs(b.rotY) < 0.25;
+      const axis: 'x' | 'z' = isNS ? 'z' : 'x';
+      const roadCoord = isNS ? nearest(ROAD_X_LINES, b.x) : nearest(ROAD_Z_LINES, b.z);
+      const rel = isNS ? b.x - roadCoord : b.z - roadCoord;
+      const sideSign = rel >= 0 ? 1 : -1;
+      const coneHalfSpan = b.w * 0.58; // includes flanking safety cones
+      const innerEdge = Math.max(2.6, Math.abs(rel) - coneHalfSpan);
+      pushHazard(axis, roadCoord, sideSign, {
+        s: isNS ? b.z : b.x,
+        halfLen: b.d * 0.5 + 1.0,
+        innerEdge,
+        capSpeed: 5.5,
+        kind: 'work',
+      });
+    }
+    for (const p of POLICE_POSTS) {
+      const isEW = Math.abs(Math.sin(p.cruiserRotY)) > 0.5;
+      const axis: 'x' | 'z' = isEW ? 'x' : 'z';
+      const roadCoord = isEW ? nearest(ROAD_Z_LINES, p.cruiserZ) : nearest(ROAD_X_LINES, p.cruiserX);
+      const rel = isEW ? p.officerZ - roadCoord : p.officerX - roadCoord;
+      const sideSign = rel >= 0 ? 1 : -1;
+      const innerEdge = Math.max(4.4, Math.abs(rel) - 1.1);
+      pushHazard(axis, roadCoord, sideSign, {
+        s: isEW ? p.officerX : p.officerZ,
+        halfLen: 4.8,
+        innerEdge,
+        capSpeed: 5.2,
+        kind: 'police',
+      });
     }
 
     // Traffic container
@@ -712,6 +782,16 @@ export class AmbulanceGameEngine {
     this.nearestFuelDistM = 0;
     this.lowFuelWarned = false;
 
+    // Apply progressive difficulty multipliers for this level (1..1000)
+    this.activeTrafficSpeedMult = level.trafficSpeedMult ?? 1;
+    this.activeFuelBurnMult = level.fuelBurnMult ?? 1;
+    this.activePenaltyMult = level.penaltyMult ?? 1;
+    if (level.recommendedTime) {
+      this.timeOfDayMode = level.recommendedTime;
+      if (level.recommendedTime === 'night') this.nightFactor = 1;
+      else if (level.recommendedTime === 'day') this.nightFactor = 0;
+    }
+
     // Place markers
     this.world.patientMarker.group.position.set(level.patientPos.x, 0, level.patientPos.z);
     this.world.patientMarker.group.visible = true;
@@ -725,7 +805,7 @@ export class AmbulanceGameEngine {
     this.syncAmbulanceVisuals(0);
     this.camInitialized = false;
 
-    this.showAlert('Dispatch call from Stand! Press START and rush to pick up the patient!', 'good', 3.8);
+    this.showAlert(`Level ${level.level} · ${level.tierName}! Press START to dispatch!`, 'good', 3.4);
     this.pushHudSnapshot();
   }
 
@@ -973,25 +1053,32 @@ export class AmbulanceGameEngine {
         this.textures.busDestSign,
         this.textures.policeSideDecal
       );
-      const yaw = axis === 'z' ? (dir === -1 ? 0 : Math.PI) : dir === 1 ? -Math.PI / 2 : Math.PI / 2;
-      mesh.position.set(x, 0, z);
-      mesh.rotation.y = yaw;
-      this.trafficGroup.add(mesh);
-
+      const baseYaw = axis === 'z' ? (dir === -1 ? 0 : Math.PI) : dir === 1 ? -Math.PI / 2 : Math.PI / 2;
       const dims =
         kind === 'farana'
-          ? { len: 3.9, wid: 1.32, spd: 6.4 }
+          ? { len: 3.9, wid: 1.32, spd: 8.8 }
           : kind === 'hydra'
-          ? { len: 3.25, wid: 1.24, spd: 6.8 }
+          ? { len: 3.25, wid: 1.24, spd: 9.4 }
           : kind === 'bus'
-          ? { len: 4.45, wid: 1.32, spd: 8.0 }
+          ? { len: 4.45, wid: 1.32, spd: 11.6 }
           : kind === 'truck'
-          ? { len: 3.45, wid: 1.24, spd: 8.8 }
+          ? { len: 3.45, wid: 1.24, spd: 12.5 }
           : kind === 'bike'
-          ? { len: 1.15, wid: 0.48, spd: 12.8 }
+          ? { len: 1.15, wid: 0.48, spd: 18.2 }
           : kind === 'police'
-          ? { len: 2.22, wid: 1.04, spd: 12.2 }
-          : { len: 2.18, wid: 1.02, spd: 10.6 };
+          ? { len: 2.22, wid: 1.04, spd: 17.2 }
+          : { len: 2.18, wid: 1.02, spd: 15.4 };
+
+      // Ensure vehicles never spawn inside a road-work barricade or right on a police officer
+      const hazardGuide = this.computeHazardAvoidance(axis, roadCoord, dir, laneOffset, s, dims.wid, dims.len);
+      const startLat = hazardGuide.hardMaxMag < Math.abs(hazardGuide.latOffset)
+        ? Math.sign(laneOffset) * hazardGuide.hardMaxMag
+        : hazardGuide.latOffset;
+      const startX = axis === 'x' ? s : roadCoord + startLat;
+      const startZ = axis === 'z' ? s : roadCoord + startLat;
+      mesh.position.set(startX, 0, startZ);
+      mesh.rotation.y = baseYaw;
+      this.trafficGroup.add(mesh);
 
       const laneKey = `${axis}_${roadCoord}_${dir}`;
       const agent: TrafficAgent = {
@@ -1002,13 +1089,14 @@ export class AmbulanceGameEngine {
         roadCoord,
         dir,
         laneOffset,
-        currentLatOffset: laneOffset,
+        currentLatOffset: startLat,
         s,
-        x,
-        z,
-        yaw,
-        baseSpeed: dims.spd + (idCounter % 4) * 0.7,
-        speed: dims.spd * 0.55,
+        x: startX,
+        z: startZ,
+        yaw: baseYaw,
+        baseYaw,
+        baseSpeed: (dims.spd + (idCounter % 4) * 0.85) * this.activeTrafficSpeedMult,
+        speed: dims.spd * 0.68 * this.activeTrafficSpeedMult,
         halfLen: dims.len,
         halfWid: dims.wid,
         hitCooldown: 0,
@@ -1017,6 +1105,7 @@ export class AmbulanceGameEngine {
         laneKey,
         tailMesh: mesh.userData.tailMesh as THREE.Mesh | undefined,
         headPoolMesh: mesh.userData.headPoolMesh as THREE.Mesh | undefined,
+        wheels: (mesh.userData.wheels as Array<{ mesh: THREE.Object3D; radius: number }>) ?? [],
       };
       this.traffic.push(agent);
       let bucket = this.laneBuckets.get(laneKey);
@@ -1154,6 +1243,7 @@ export class AmbulanceGameEngine {
       this.updateTrafficSignals();
       this.updateRailway(dt);
       this.updatePoliceCheckpoints();
+      this.updateStandAmbulances();
       this.updateObjectiveBeacons();
     }
 
@@ -1383,6 +1473,24 @@ export class AmbulanceGameEngine {
     }
   }
 
+  private updateStandAmbulances(): void {
+    const sar = this.world.standAmbulanceRig;
+    const pulseA = 0.5 + 0.5 * Math.sin(this.simTimeSec * 14.0);
+    const pulseB = 1.0 - pulseA;
+    sar.redMatA.color.setHex(pulseA > 0.42 ? 0xff001a : 0x8f000e);
+    sar.redMatB.color.setHex(pulseB > 0.42 ? 0xff001a : 0x8f000e);
+    sar.haloMatA.opacity = 0.38 + pulseA * 0.6;
+    sar.haloMatB.opacity = 0.38 + pulseB * 0.6;
+    const scaleA = 0.88 + pulseA * 0.36;
+    const scaleB = 0.88 + pulseB * 0.36;
+    for (let i = 0; i < sar.halosA.length; i++) {
+      sar.halosA[i].scale.setScalar(scaleA);
+    }
+    for (let i = 0; i < sar.halosB.length; i++) {
+      sar.halosB[i].scale.setScalar(scaleB);
+    }
+  }
+
   private updateObjectiveBeacons(): void {
     const pulse = 0.5 + 0.5 * Math.sin(this.simTimeSec * 4.2);
     if (this.world.patientMarker.group.visible) {
@@ -1418,16 +1526,16 @@ export class AmbulanceGameEngine {
     const targetWheelAngle = -steerInput * 0.52; // +angle turns left (+yaw)
     this.steerAngle = THREE.MathUtils.damp(this.steerAngle, targetWheelAngle, 9.5, dt);
 
-    // Responsive, stronger Acceleration with smooth Coasting & Braking
-    const maxForwardMs = 27.0; // ~97 km/h
-    const maxReverseMs = 9.5; // ~34 km/h
+    // Responsive, fast Acceleration with smooth Coasting & Braking
+    const maxForwardMs = 35.0; // ~126 km/h
+    const maxReverseMs = 11.5; // ~41 km/h
     const safeShiftMs = 1.6; // ~6 km/h threshold before reverse/drive auto-engages
     const absSpeed = Math.abs(this.speedMs);
     const speedRatio = Math.min(1, absSpeed / maxForwardMs);
     // Punchy launch & stronger mid/top pull while staying smooth
-    const accelRate = THREE.MathUtils.lerp(5.4, 2.55, speedRatio);
+    const accelRate = THREE.MathUtils.lerp(6.8, 3.35, speedRatio);
     // Progressive smooth braking (firmer at highway speed, soft cushion near 0)
-    const brakeRate = THREE.MathUtils.lerp(3.8, 8.2, Math.min(1, absSpeed / 12.0));
+    const brakeRate = THREE.MathUtils.lerp(4.4, 9.6, Math.min(1, absSpeed / 14.0));
     // Slow natural rolling/engine coasting deceleration when gas is released
     const dragRate = 1.45;
 
@@ -1467,9 +1575,10 @@ export class AmbulanceGameEngine {
     // Diesel fuel consumption while engine is running
     if (this.engineOn && this.fuelPct > 0) {
       const activeThrottle = effectiveThrottle && !effectiveBrake;
-      const burnRate = activeThrottle
+      const rawBurn = activeThrottle
         ? 0.26 + 0.85 + 0.34 * speedRatio
         : 0.26 + 0.32 * speedRatio;
+      const burnRate = rawBurn * this.activeFuelBurnMult;
       this.lastFuelBurnRate = THREE.MathUtils.damp(this.lastFuelBurnRate, burnRate, 2.2, dt);
       this.fuelPct = Math.max(0, this.fuelPct - burnRate * dt);
       if (this.fuelPct < 22 && !this.lowFuelWarned) {
@@ -1672,8 +1781,58 @@ export class AmbulanceGameEngine {
     this.ambulance.sirenLightBlue.intensity = sideAlt ? boost * 0.25 : boost * 0.65;
   }
 
+  /**
+   * Computes safe lateral offset & cautious pass speed around roadside work barricades
+   * and police checkpoints on this vehicle's side of the road.
+   */
+  private computeHazardAvoidance(
+    axis: 'x' | 'z',
+    roadCoord: number,
+    dir: 1 | -1,
+    laneOffset: number,
+    s: number,
+    halfWid: number,
+    halfLen: number
+  ): { latOffset: number; hardMaxMag: number; capSpeed: number; steeringAround: boolean } {
+    const sideSign = laneOffset >= 0 ? 1 : -1;
+    const hazards = this.laneHazards.get(`${axis}_${roadCoord}_${sideSign}`);
+    if (!hazards) {
+      return { latOffset: laneOffset, hardMaxMag: Infinity, capSpeed: Infinity, steeringAround: false };
+    }
+    let bestMag = Math.abs(laneOffset);
+    let hardMaxMag = Infinity;
+    let capSpeed = Infinity;
+    let steeringAround = false;
+    const medianMin = 0.52 + halfWid; // stay strictly clear of center median / oncoming lane
+
+    for (let i = 0; i < hazards.length; i++) {
+      const h = hazards[i];
+      const delta = (h.s - s) * dir; // +ahead, -behind
+      const lookAhead = 46 + halfLen;
+      const clearBehind = 16 + halfLen + h.halfLen;
+      if (delta > -clearBehind && delta < lookAhead + h.halfLen) {
+        // Guide every vehicle unmistakably along the wide-open median-side lane
+        const maxOuter = Math.max(medianMin, h.innerEdge - halfWid - 0.55);
+        const preferredMag =
+          h.kind === 'work'
+            ? Math.min(maxOuter, medianMin + (halfWid < 0.7 ? 0.35 : 0.12))
+            : Math.min(maxOuter, medianMin + 0.38);
+        if (preferredMag < bestMag) bestMag = preferredMag;
+        if (h.capSpeed < capSpeed) capSpeed = h.capSpeed;
+        steeringAround = true;
+
+        // Hard lateral keep-out zone while physically alongside any barricade/cone/officer
+        const zoneFront = h.halfLen + halfLen + 4.5;
+        const zoneBack = h.halfLen + halfLen + 2.5;
+        if (delta > -zoneBack && delta < zoneFront) {
+          if (maxOuter < hardMaxMag) hardMaxMag = maxOuter;
+        }
+      }
+    }
+    return { latOffset: sideSign * bestMag, hardMaxMag, capSpeed, steeringAround };
+  }
+
   private updateTrafficAI(dt: number): void {
-    const emergencyAlert = this.screen === 'playing' && (this.sirenOn || this.controls.hornAir);
     const ambHalfLen = 2.95;
     const cullDistSq = 235 * 235;
     const showHeadPools = this.nightFactor > 0.05;
@@ -1706,10 +1865,26 @@ export class AmbulanceGameEngine {
         shouldBrake = true;
       }
 
-      const vFwdX = -Math.sin(v.yaw);
-      const vFwdZ = -Math.cos(v.yaw);
-      const vRightX = Math.cos(v.yaw);
-      const vRightZ = -Math.sin(v.yaw);
+      const vFwdX = -Math.sin(v.baseYaw);
+      const vFwdZ = -Math.cos(v.baseYaw);
+      const vRightX = Math.cos(v.baseYaw);
+      const vRightZ = -Math.sin(v.baseYaw);
+
+      // 0. Steer cleanly around road-work barricades & police checkpoints on the open inner side
+      const hazard = this.computeHazardAvoidance(
+        v.axis,
+        v.roadCoord,
+        v.dir,
+        v.laneOffset,
+        v.s,
+        v.halfWid,
+        v.halfLen
+      );
+      targetLatOffset = hazard.latOffset;
+      if (hazard.steeringAround && hazard.capSpeed < targetSpeed) {
+        targetSpeed = hazard.capSpeed;
+        if (v.speed > hazard.capSpeed + 1.2) shouldBrake = true;
+      }
 
       // 1. Stop tightly at RED or YELLOW signals right behind the white stop line (O(1) map lookup!)
       const crossLines = v.axis === 'z' ? ROAD_Z_LINES : ROAD_X_LINES;
@@ -1717,7 +1892,7 @@ export class AmbulanceGameEngine {
         const crossCoord = crossLines[j];
         const distToCenter = (crossCoord - v.s) * v.dir;
         const stopDist = ROAD_HALF + v.halfLen + 1.4;
-        if (distToCenter > ROAD_HALF + 0.6 && distToCenter < stopDist + 14) {
+        if (distToCenter > ROAD_HALF + 0.6 && distToCenter < stopDist + 22) {
           const ix = v.axis === 'x' ? crossCoord : v.roadCoord;
           const iz = v.axis === 'z' ? crossCoord : v.roadCoord;
           const node = this.intersectionMap.get(`${ix}_${iz}`);
@@ -1729,7 +1904,7 @@ export class AmbulanceGameEngine {
                 shouldBrake = true;
                 targetSpeed = 0;
               } else {
-                const approachRatio = (distToCenter - stopDist) / 14;
+                const approachRatio = (distToCenter - stopDist) / 22;
                 const cap = Math.max(1.1, approachRatio * v.baseSpeed);
                 if (cap < targetSpeed) {
                   targetSpeed = cap;
@@ -1760,7 +1935,7 @@ export class AmbulanceGameEngine {
         }
       }
 
-      // 2. Pack tightly bumper-to-bumper (~0.9m gap) behind the leader vehicle ahead (true O(N)!)
+      // 2. Solid bumper-to-bumper spacing (~0.9m gap) + physical push-back against leader vehicle
       const extent = v.axis === 'z' ? ROAD_EXTENT_Z : ROAD_EXTENT_X;
       const o = leaderMap.get(v);
       if (o) {
@@ -1768,14 +1943,29 @@ export class AmbulanceGameEngine {
         if (ahead < -extent) ahead += extent * 2;
         if (ahead < 0) ahead += extent * 2;
         const minGap = v.halfLen + o.halfLen + 0.9;
-        if (ahead > 0 && ahead < minGap + 14) {
+        const contactGap = v.halfLen + o.halfLen + 0.35;
+        if (ahead > 0 && ahead < contactGap) {
+          // Physical bumper separation so vehicles NEVER ghost through each other
+          const pushBack = contactGap - ahead;
+          v.s -= v.dir * pushBack;
+          if (v.speed > 2.8 && v.hitCooldown <= 0) {
+            v.hitCooldown = 0.65;
+            const dPlayerSq = (v.x - this.playerX) ** 2 + (v.z - this.playerZ) ** 2;
+            if (dPlayerSq < 160 * 160) {
+              this.spawnCrashSparks((v.x + o.x) * 0.5, (v.z + o.z) * 0.5);
+            }
+          }
+          v.speed = Math.min(v.speed, o.speed) * 0.2;
+          targetSpeed = 0;
+          shouldBrake = true;
+        } else if (ahead > 0 && ahead < minGap + 22) {
           if (ahead <= minGap) {
             targetSpeed = 0;
             shouldBrake = true;
           } else if (o.isBraking || o.speed < 0.8) {
             // Creep smoothly all the way up close behind a stopped or braking vehicle
-            const closeRatio = (ahead - minGap) / 14;
-            const creepSpeed = Math.min(v.baseSpeed, Math.max(0.85, closeRatio * 8.5));
+            const closeRatio = (ahead - minGap) / 22;
+            const creepSpeed = Math.min(v.baseSpeed, Math.max(0.85, closeRatio * 10.5));
             if (creepSpeed < targetSpeed) {
               targetSpeed = creepSpeed;
               shouldBrake = closeRatio < 0.45;
@@ -1790,33 +1980,24 @@ export class AmbulanceGameEngine {
         }
       }
 
-      // 3. NEVER ram the player's ambulance! Pull up neatly close behind it and stop cleanly
+      // 3. Stop cleanly if the player's ambulance physically occupies the lane right ahead
+      // (Note: NO pull-over or yielding when ambulance engine/siren/horn is active!)
       const ambDx = this.playerX - v.x;
       const ambDz = this.playerZ - v.z;
       const ambAlong = ambDx * vFwdX + ambDz * vFwdZ;
       const ambLat = Math.abs(ambDx * vRightX + ambDz * vRightZ);
       const minAmbGap = v.halfLen + ambHalfLen + 1.1;
-      if (ambAlong > -1.0 && ambAlong < minAmbGap + 14 && ambLat < v.halfWid + 2.35) {
+      if (ambAlong > -1.0 && ambAlong < minAmbGap + 22 && ambLat < v.halfWid + 2.35) {
         if (ambAlong <= minAmbGap) {
           targetSpeed = 0;
           shouldBrake = true;
         } else {
-          const ambRatio = (ambAlong - minAmbGap) / 14;
+          const ambRatio = (ambAlong - minAmbGap) / 22;
           const cap = Math.max(0.9, ambRatio * v.baseSpeed);
           if (cap < targetSpeed) {
             targetSpeed = cap;
             shouldBrake = ambRatio < 0.45;
           }
-        }
-      }
-
-      // 4. Yield & pull aside when ambulance siren or air horn is ON
-      if (emergencyAlert && ambDx * ambDx + ambDz * ambDz < 1600) {
-        const sign = Math.sign(v.laneOffset);
-        targetLatOffset = sign * PULLOVER_OFFSET;
-        if (targetSpeed > 1.4) {
-          targetSpeed = 1.4;
-          shouldBrake = true;
         }
       }
 
@@ -1828,7 +2009,17 @@ export class AmbulanceGameEngine {
       if (targetSpeed <= 0.05 && v.speed < 0.35) {
         v.speed = 0;
       }
-      v.currentLatOffset = THREE.MathUtils.damp(v.currentLatOffset, targetLatOffset, 3.6, dt);
+
+      const prevLat = v.currentLatOffset;
+      const latDamp = hazard.steeringAround ? 8.5 : 3.6;
+      v.currentLatOffset = THREE.MathUtils.damp(v.currentLatOffset, targetLatOffset, latDamp, dt);
+      // Hard physical keep-out clamp: mathematically impossible to clip any barricade, cone, or officer!
+      if (hazard.hardMaxMag < Infinity) {
+        const sign = v.laneOffset >= 0 ? 1 : -1;
+        if (Math.abs(v.currentLatOffset) > hazard.hardMaxMag) {
+          v.currentLatOffset = sign * hazard.hardMaxMag;
+        }
+      }
 
       v.s += v.dir * v.speed * dt;
       const wrapLim = extent - 6;
@@ -1838,6 +2029,15 @@ export class AmbulanceGameEngine {
       v.x = v.axis === 'x' ? v.s : v.roadCoord + v.currentLatOffset;
       v.z = v.axis === 'z' ? v.s : v.roadCoord + v.currentLatOffset;
 
+      // Subtle realistic yaw turn when steering laterally around road work or police posts
+      const dLat = v.currentLatOffset - prevLat;
+      const latVel = dt > 0.001 ? dLat / dt : 0;
+      const targetSteerYaw =
+        v.speed > 0.6
+          ? Math.max(-0.28, Math.min(0.28, Math.atan2(latVel * (v.axis === 'z' ? v.dir : -v.dir), Math.max(v.speed, 3.0))))
+          : 0;
+      v.yaw = THREE.MathUtils.damp(v.yaw, v.baseYaw + targetSteerYaw, 6.0, dt);
+
       // Distance culling: skip rendering & visual swaps for vehicles beyond fog horizon
       const dSq = (v.x - this.playerX) * (v.x - this.playerX) + (v.z - this.playerZ) * (v.z - this.playerZ);
       const isVisible = dSq < cullDistSq;
@@ -1845,6 +2045,15 @@ export class AmbulanceGameEngine {
       if (!isVisible) continue;
 
       v.mesh.position.set(v.x, 0, v.z);
+      v.mesh.rotation.y = v.yaw;
+
+      // Spin all wheels proportionally to forward rolling speed and wheel radius
+      if (v.speed > 0.05) {
+        for (let w = 0; w < v.wheels.length; w++) {
+          const wr = v.wheels[w];
+          wr.mesh.rotation.x -= (v.speed / wr.radius) * dt;
+        }
+      }
 
       // Swap brake light material ONLY when braking state actually changes!
       const brakeLit = v.isBraking || v.speed < 0.3;
@@ -2104,10 +2313,12 @@ export class AmbulanceGameEngine {
         if (signalState === 'red') {
           this.redLightCooldownMap.set(node.id, 6.0);
           this.redLightsRun += 1;
-          this.penaltyCoins += 35;
-          this.patientHealth = Math.max(0, this.patientHealth - 8);
+          const fineCoins = Math.round(35 * this.activePenaltyMult);
+          const hpDrop = Math.round(8 * this.activePenaltyMult);
+          this.penaltyCoins += fineCoins;
+          this.patientHealth = Math.max(0, this.patientHealth - hpDrop);
           this.sound.playRedLightPenalty();
-          this.showAlert('Red signal jumped! -35 coins · -8% health', 'danger', 2.5);
+          this.showAlert(`Red signal jumped! -${fineCoins} coins · -${hpDrop}% health`, 'danger', 2.5);
         }
       }
     }
@@ -2463,6 +2674,7 @@ export class AmbulanceGameEngine {
       fuelStationName: this.activeFuelStationName,
       refuelCostCoins: this.refuelCostCoins,
       nearestFuelDistM: this.nearestFuelDistM,
+      levelNumber: this.activeLevel?.level ?? 1,
     });
   }
 

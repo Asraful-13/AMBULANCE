@@ -169,27 +169,39 @@ export const FUEL_STATIONS: FuelStationSpec[] = [
 ];
 
 // Main Ambulance 101 & Taxi Stand complex beside East Highway South
-// Features dedicated IN gate (south), OUT gate (north), dispatch office, 5 yellow taxis & integrated Diesel Pump!
+// Features dedicated IN gate (south), OUT gate (north), dispatch office, 10 active ambulances, 5 yellow taxis & integrated Diesel Pump!
 export const TAXI_STAND = {
   id: 'stand_main',
   name: 'Taxi & Ambulance Stand',
   x: 177, // wide concrete apron center (spans x=148..206)
-  z: 426, // spans z=400..452
+  z: 426, // spans z=398..454
   w: 58,
-  d: 52,
+  d: 56,
   bayX: 153.5, // dedicated open Ambulance 101 launch bay
   bayZ: 426,
   inGateX: 153.5,
   inGateZ: 448.5,
   outGateX: 153.5,
   outGateZ: 403.5,
-  canopyX: 168.5,
+  canopyX: 170.2,
+  ambulanceSlots: [
+    { x: 165.6, z: 403.5, yaw: Math.PI / 2 },
+    { x: 165.6, z: 408.5, yaw: Math.PI / 2 },
+    { x: 165.6, z: 413.5, yaw: Math.PI / 2 },
+    { x: 165.6, z: 418.5, yaw: Math.PI / 2 },
+    { x: 165.6, z: 423.5, yaw: Math.PI / 2 },
+    { x: 165.6, z: 428.5, yaw: Math.PI / 2 },
+    { x: 165.6, z: 433.5, yaw: Math.PI / 2 },
+    { x: 165.6, z: 438.5, yaw: Math.PI / 2 },
+    { x: 165.6, z: 443.5, yaw: Math.PI / 2 },
+    { x: 165.6, z: 448.5, yaw: Math.PI / 2 },
+  ],
   taxiSlots: [
-    { x: 167.8, z: 409, yaw: Math.PI / 2 },
-    { x: 167.8, z: 417.5, yaw: Math.PI / 2 },
-    { x: 167.8, z: 426, yaw: Math.PI / 2 },
-    { x: 167.8, z: 434.5, yaw: Math.PI / 2 },
-    { x: 167.8, z: 443, yaw: Math.PI / 2 },
+    { x: 196.5, z: 402.5, yaw: Math.PI / 2 },
+    { x: 196.5, z: 407.5, yaw: Math.PI / 2 },
+    { x: 196.5, z: 412.5, yaw: Math.PI / 2 },
+    { x: 196.5, z: 440.0, yaw: Math.PI / 2 },
+    { x: 196.5, z: 445.0, yaw: Math.PI / 2 },
   ],
 } as const;
 
@@ -305,7 +317,7 @@ function isProtectedZone(x: number, z: number): boolean {
     if (Math.abs(x - fs.x) < 22 && Math.abs(z - fs.z) < 24) return true;
   }
   // Taxi & Ambulance Stand complex + roadside IN/OUT slip lanes + integrated petrol pump stay completely open
-  if (x >= 140 && x <= 214 && z >= 386 && z <= 466) return true;
+  if (x >= 140 && x <= 214 && z >= 384 && z <= 468) return true;
   return false;
 }
 
@@ -682,6 +694,18 @@ export const BARRICADE_COLLIDERS: AABB[] = [
       maxZ: p.cruiserZ + hd,
     };
   }),
+  ...TAXI_STAND.ambulanceSlots.map((a) => ({
+    minX: a.x - 2.7,
+    maxX: a.x + 2.7,
+    minZ: a.z - 1.08,
+    maxZ: a.z + 1.08,
+  })),
+  ...TAXI_STAND.taxiSlots.map((t) => ({
+    minX: t.x - 2.18,
+    maxX: t.x + 2.18,
+    minZ: t.z - 1.02,
+    maxZ: t.z + 1.02,
+  })),
 ];
 
 // Streetlights spaced smoothly along the long 1.64 km highways and cross avenues

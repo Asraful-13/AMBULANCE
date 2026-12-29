@@ -5,6 +5,7 @@ const STORAGE_KEY = 'ambulance_driver_save_v1';
 export function getDefaultSaveData(): SaveData {
   return {
     coins: 300,
+    highestUnlockedLevel: 1,
     unlockedLevelIds: ['s1_l1'],
     ownedVehicles: ['ambulance_4w'],
     selectedVehicle: 'ambulance_4w',
@@ -12,6 +13,8 @@ export function getDefaultSaveData(): SaveData {
     bestTimes: {},
     settings: {
       steeringMode: 'buttons',
+      steeringScale: 1.0,
+      fontScale: 1.0,
       volume: 0.75,
       muted: false,
       steeringSensitivity: 1.0,
@@ -32,8 +35,19 @@ export function loadSaveData(): SaveData {
     const owned: VehicleId[] = Array.isArray(parsed.ownedVehicles)
       ? Array.from(new Set(['ambulance_4w' as VehicleId, ...parsed.ownedVehicles]))
       : defaults.ownedVehicles;
+    const bestTimes =
+      parsed.bestTimes && typeof parsed.bestTimes === 'object' ? parsed.bestTimes : {};
+    const legacyFromBest = Object.keys(bestTimes).reduce((maxLvl, id) => {
+      const m = /^(?:s1_l|lvl_)(\d+)$/.exec(id);
+      return m ? Math.max(maxLvl, Math.min(1000, Number(m[1]) + 1)) : maxLvl;
+    }, 1);
+    const highest =
+      typeof parsed.highestUnlockedLevel === 'number' && Number.isFinite(parsed.highestUnlockedLevel)
+        ? Math.max(1, Math.min(1000, Math.floor(parsed.highestUnlockedLevel)))
+        : legacyFromBest;
     return {
       coins: typeof parsed.coins === 'number' && Number.isFinite(parsed.coins) ? Math.max(0, Math.floor(parsed.coins)) : defaults.coins,
+      highestUnlockedLevel: Math.max(highest, legacyFromBest),
       unlockedLevelIds: Array.isArray(parsed.unlockedLevelIds)
         ? Array.from(new Set(['s1_l1', ...parsed.unlockedLevelIds]))
         : defaults.unlockedLevelIds,
@@ -49,6 +63,14 @@ export function loadSaveData(): SaveData {
           parsed.settings?.steeringMode === 'wheel' || parsed.settings?.steeringMode === 'tilt'
             ? parsed.settings.steeringMode
             : 'buttons',
+        steeringScale:
+          typeof parsed.settings?.steeringScale === 'number' && Number.isFinite(parsed.settings.steeringScale)
+            ? Math.min(1.5, Math.max(0.7, parsed.settings.steeringScale))
+            : defaults.settings.steeringScale,
+        fontScale:
+          typeof parsed.settings?.fontScale === 'number' && Number.isFinite(parsed.settings.fontScale)
+            ? Math.min(1.25, Math.max(0.85, parsed.settings.fontScale))
+            : defaults.settings.fontScale,
         volume:
           typeof parsed.settings?.volume === 'number'
             ? Math.min(1, Math.max(0, parsed.settings.volume))

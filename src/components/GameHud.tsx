@@ -32,6 +32,7 @@ interface GameHudProps {
   hud: HudSnapshot;
   totalCoins: number;
   steeringMode: SteeringMode;
+  steeringScale: number;
   showKeyHints: boolean;
   onControl: (partial: Partial<ControlState>) => void;
   onStartEngine: () => void;
@@ -60,6 +61,7 @@ export function GameHud({
   hud,
   totalCoins,
   steeringMode,
+  steeringScale,
   showKeyHints,
   onControl,
   onStartEngine,
@@ -130,9 +132,11 @@ export function GameHud({
               </div>
             </div>
 
-            {/* Timer */}
+            {/* Timer & Level */}
             <div className="text-center">
-              <div className="text-[10px] text-slate-400 leading-none">Time</div>
+              <div className="text-[10px] text-slate-400 leading-none">
+                L{hud.levelNumber} · Time
+              </div>
               <div
                 className={`font-display text-base sm:text-lg font-bold tabular-nums leading-tight ${
                   hud.timeRemainingSec < 25 ? 'text-red-400' : 'text-white'
@@ -424,28 +428,38 @@ export function GameHud({
 
           {/* Steering Option: Wheel · Arrow Buttons · Mobile Tilt */}
           {steeringMode === 'wheel' ? (
-            <SteeringWheel onChange={(val) => onControl({ steerWheelValue: val })} />
+            <SteeringWheel scale={steeringScale} onChange={(val) => onControl({ steerWheelValue: val })} />
           ) : steeringMode === 'tilt' ? (
             <TiltSteering onChange={(val) => onControl({ steerWheelValue: val })} />
           ) : (
-            <div className="flex items-center gap-2.5">
-              <button
-                type="button"
-                aria-label="Steer left"
-                {...bindHold('steerLeft')}
-                className="touch-game w-16 h-16 sm:w-[74px] sm:h-[74px] rounded-xl bg-slate-950/85 active:bg-amber-500/90 active:text-slate-950 border-2 border-white/25 text-white flex items-center justify-center shadow-lg cursor-pointer"
-              >
-                <ArrowLeft className="w-8 h-8" />
-              </button>
-              <button
-                type="button"
-                aria-label="Steer right"
-                {...bindHold('steerRight')}
-                className="touch-game w-16 h-16 sm:w-[74px] sm:h-[74px] rounded-xl bg-slate-950/85 active:bg-amber-500/90 active:text-slate-950 border-2 border-white/25 text-white flex items-center justify-center shadow-lg cursor-pointer"
-              >
-                <ArrowRight className="w-8 h-8" />
-              </button>
-            </div>
+            (() => {
+              const clampedScale = Math.max(0.7, Math.min(1.5, steeringScale));
+              const btnPx = Math.round(70 * clampedScale);
+              const iconPx = Math.round(32 * clampedScale);
+              const gapPx = Math.round(10 * clampedScale);
+              return (
+                <div className="flex items-center" style={{ gap: `${gapPx}px` }}>
+                  <button
+                    type="button"
+                    aria-label="Steer left"
+                    {...bindHold('steerLeft')}
+                    style={{ width: `${btnPx}px`, height: `${btnPx}px` }}
+                    className="touch-game rounded-xl bg-slate-950/85 active:bg-amber-500/90 active:text-slate-950 border-2 border-white/25 text-white flex items-center justify-center shadow-lg cursor-pointer"
+                  >
+                    <ArrowLeft style={{ width: `${iconPx}px`, height: `${iconPx}px` }} />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Steer right"
+                    {...bindHold('steerRight')}
+                    style={{ width: `${btnPx}px`, height: `${btnPx}px` }}
+                    className="touch-game rounded-xl bg-slate-950/85 active:bg-amber-500/90 active:text-slate-950 border-2 border-white/25 text-white flex items-center justify-center shadow-lg cursor-pointer"
+                  >
+                    <ArrowRight style={{ width: `${iconPx}px`, height: `${iconPx}px` }} />
+                  </button>
+                </div>
+              );
+            })()
           )}
         </div>
 
