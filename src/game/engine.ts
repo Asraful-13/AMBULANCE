@@ -89,6 +89,18 @@ interface TrafficAgent {
   baseYaw: number;
 }
 
+interface DispatchAmbulanceAgent {
+  mesh: THREE.Group;
+  x: number;
+  z: number;
+  yaw: number;
+  speed: number;
+  targetX: number;
+  targetZ: number;
+  state: 'exiting_stand' | 'driving' | 'arrived';
+  wheels: Array<{ mesh: THREE.Object3D; radius: number }>;
+}
+
 interface LaneHazard {
   s: number;
   halfLen: number;
@@ -355,6 +367,7 @@ export class AmbulanceGameEngine {
   private ambulance: AmbulanceRig;
 
   private traffic: TrafficAgent[] = [];
+  private dispatchAmbulances: DispatchAmbulanceAgent[] = [];
   private laneBuckets = new Map<string, TrafficAgent[]>();
   private laneHazards = new Map<string, LaneHazard[]>();
   private intersectionMap = new Map<string, (typeof INTERSECTIONS)[number]>();
@@ -931,6 +944,7 @@ export class AmbulanceGameEngine {
 
     // Rebuild traffic for this level
     this.spawnTraffic(level.trafficDensity === 'heavy' ? 'heavy' : 'light');
+    this.spawnDispatchAmbulances(level.patientPos.x, level.patientPos.z);
 
     // Sync ambulance transform
     this.syncAmbulanceVisuals(0);
@@ -1477,6 +1491,7 @@ export class AmbulanceGameEngine {
       this.updateRailway(dt);
       this.updatePoliceCheckpoints();
       this.updateStandAmbulances();
+      this.updateDispatchAmbulances(dt);
       this.updateObjectiveBeacons();
     }
 
@@ -1731,6 +1746,105 @@ export class AmbulanceGameEngine {
     }
   }
 
+  private spawnDispatchAmbulances(patientX: number, patientZ: number): void {
+    while (this.dispatchAmbulances.length > 0) {
+      const old = this.dispatchAmbulances.pop()!;
+      this.scene.remove(old.mesh);
+      old.mesh.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) {
+          (obj as THREE.Mesh).geometry.dispose();
+        }
+      });
+    }
+
+    const slots = [TAXI_STAND.ambulanceSlots[0], TAXI_STAND.ambulanceSlots[1]];
+    slots.forEach((slot, idx) => {
+      const rig = createAmbulanceByType(
+        'ambulance_4w',
+        idx === 0 ? '#b91c1c' : '#ffffff',
+        idx === 0 ? '#ffffff' : '#b91c1c',
+        this.textures.contactShadow
+      );
+      rig.group.position.set(slot.x, 0, slot.z);
+      rig.group.rotation.y = slot.yaw;
+      rig.sirenLightRed.intensity = 2.5;
+      rig.sirenLightBlue.intensity = 2.0;
+      this.scene.add(rig.group);
+
+      const wheels: Array<{ mesh: THREE.Object3D; radius: number }> = rig.wheelsSpin.map((w) => ({
+        mesh: w,
+        radius: 0.42,
+      }));
+
+      const agent: DispatchAmbulanceAgent = {
+        mesh: rig.group,
+        x: slot.x,
+        z: slot.z,
+        yaw: slot.yaw,
+        speed: 0,
+        targetX: patientX,
+        targetZ: patientZ,
+        state: 'exiting_stand',
+        wheels,
+      };
+      this.dispatchAmbulances.push(agent);
+    });
+  }
+
+  private updateDispatchAmbulances(dt: number): void {
+    if (!this.activeLevel) return;
+    const targetX = this.activeLevel.patientPos.x;
+    const targetZ = this.activeLevel.patientPos.z;
+
+    for (let i = 0; i < this.dispatchAmbulances.length; i++) {
+      const agent = this.dispatchAmbulances[i];
+      agent.targetX = targetX;
+      agent.targetZ = targetZ;
+
+      if (agent.state === 'arrived') {
+        agent.speed = 0;
+        continue;
+      }
+
+      let desX = targetX;
+      let desZ = targetZ;
+      if (agent.state === 'exiting_stand') {
+        desX = 140;
+        desZ = Math.min(agent.z - 20, 390);
+        if (agent.z <= 404) {
+          agent.state = 'driving';
+        }
+      } else if (agent.state === 'driving') {
+        const dist = Math.hypot(targetX - agent.x, targetZ - agent.z);
+        if (dist < 8.5) {
+          agent.state = 'arrived';
+          agent.speed = 0;
+          continue;
+        }
+      }
+
+      const dx = desX - agent.x;
+      const dz = desZ - agent.z;
+      const targetYaw = Math.atan2(-dx, -dz);
+      agent.yaw = THREE.MathUtils.lerp(agent.yaw, targetYaw, 3.5 * dt);
+
+      const targetSpeed = (agent.state as string) === 'arrived' ? 0 : 15.0;
+      agent.speed = THREE.MathUtils.damp(agent.speed, targetSpeed, 3.0, dt);
+
+      const fwdX = -Math.sin(agent.yaw);
+      const fwdZ = -Math.cos(agent.yaw);
+      agent.x += fwdX * agent.speed * dt;
+      agent.z += fwdZ * agent.speed * dt;
+      agent.mesh.position.set(agent.x, 0, agent.z);
+      agent.mesh.rotation.y = agent.yaw;
+
+      const wheelRotDelta = (agent.speed * dt) / 0.42;
+      for (let w = 0; w < agent.wheels.length; w++) {
+        agent.wheels[w].mesh.rotation.x += wheelRotDelta;
+      }
+    }
+  }
+
   private updateObjectiveBeacons(): void {
     const pulse = 0.5 + 0.5 * Math.sin(this.simTimeSec * 4.2);
     if (this.world.patientMarker.group.visible) {
@@ -1763,8 +1877,8 @@ export class AmbulanceGameEngine {
     }
     steerInput = Math.max(-1, Math.min(1, steerInput * this.steeringSensitivity));
 
-    const targetWheelAngle = -steerInput * 0.52; // +angle turns left (+yaw)
-    this.steerAngle = THREE.MathUtils.damp(this.steerAngle, targetWheelAngle, 9.5, dt);
+    const targetWheelAngle = steerInput === 0 ? 0 : -steerInput * 0.52; // always snap straight when right/left keys are released
+    this.steerAngle = THREE.MathUtils.damp(this.steerAngle, targetWheelAngle, 14.0, dt);
 
     // Responsive, fast Acceleration scaled by the active ambulance's performance class (+35% speed & response boost)
     const spec = getVehicleSpec(this.activeVehicleId);

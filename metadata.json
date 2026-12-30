@@ -1,6 +1,6 @@
 {
-  "name": "Ambulance 101",
-  "description": "Ambulance 101 — 3D emergency ambulance driving game with dense traffic, working signals, sirens, police checkpoints, and instant game over on accidents.",
+  "name": "Ambulance 108",
+  "description": "Ambulance 108 — 3D emergency ambulance driving simulator with dense traffic, working signals, sirens, police checkpoints, and fluid driving controls.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

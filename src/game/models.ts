@@ -2515,15 +2515,6 @@ export function createTrafficVehicle(
       }
 
       if (isPolice) {
-        const pushBar = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.42, 0.14), darkMat);
-        pushBar.position.set(0, 0.54, -2.26);
-        src.add(pushBar);
-        [-0.42, 0.42].forEach((px) => {
-          const upright = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.5, 0.18), darkMat);
-          upright.position.set(px, 0.56, -2.2);
-          src.add(upright);
-        });
-
         const whiteRoof = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.05, 1.56), mats.whiteRoofMat);
         whiteRoof.position.set(0, 1.485, 0.12);
         src.add(whiteRoof);
