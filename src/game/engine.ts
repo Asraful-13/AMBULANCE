@@ -523,12 +523,12 @@ export class AmbulanceGameEngine {
     this.starMat = stars.material;
     this.scene.add(stars.points);
 
-    // 3-point outdoor lighting rig (warm sun key + cool opposing rim/fill + deep sky/earth hemisphere)
-    this.hemiLight = new THREE.HemisphereLight(0x5fa4f5, 0x20241d, 0.56);
+    // 3-point outdoor lighting rig (+30% brightness boost)
+    this.hemiLight = new THREE.HemisphereLight(0x7fc4ff, 0x30362c, 0.73);
     this.hemiLight.position.set(0, 120, 0);
     this.scene.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight(0xffebd0, 2.45);
+    this.sunLight = new THREE.DirectionalLight(0xfff5e6, 3.18);
     this.sunLight.position.set(70, 110, 55);
     this.sunLight.castShadow = !this.isSoftwareGl;
     this.sunLight.shadow.mapSize.set(this.isSoftwareGl ? 1024 : 2048, this.isSoftwareGl ? 1024 : 2048);
@@ -544,7 +544,7 @@ export class AmbulanceGameEngine {
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
-    this.fillLight = new THREE.DirectionalLight(0x60a5fa, 0.44);
+    this.fillLight = new THREE.DirectionalLight(0x7dd3fc, 0.57);
     this.fillLight.position.set(-70, 50, -60);
     this.scene.add(this.fillLight);
 
@@ -1766,16 +1766,16 @@ export class AmbulanceGameEngine {
     const targetWheelAngle = -steerInput * 0.52; // +angle turns left (+yaw)
     this.steerAngle = THREE.MathUtils.damp(this.steerAngle, targetWheelAngle, 9.5, dt);
 
-    // Responsive, fast Acceleration scaled by the active ambulance's performance class
+    // Responsive, fast Acceleration scaled by the active ambulance's performance class (+35% speed & response boost)
     const spec = getVehicleSpec(this.activeVehicleId);
-    const maxForwardMs = spec.maxForwardMs;
-    const maxReverseMs = 11.5; // ~41 km/h
+    const maxForwardMs = spec.maxForwardMs * 1.35;
+    const maxReverseMs = 14.5; // ~52 km/h
     const safeShiftMs = 1.6; // ~6 km/h threshold before reverse/drive auto-engages
     const absSpeed = Math.abs(this.speedMs);
     const speedRatio = Math.min(1, absSpeed / maxForwardMs);
-    const accelRate = THREE.MathUtils.lerp(8.84, 4.36, speedRatio) * spec.accelMult; // +30% acceleration
-    const brakeRate = THREE.MathUtils.lerp(5.72, 12.48, Math.min(1, absSpeed / 14.0)); // +30% deceleration
-    const dragRate = 1.885; // +30% coasting deceleration
+    const accelRate = THREE.MathUtils.lerp(11.8, 6.2, speedRatio) * spec.accelMult * 1.35;
+    const brakeRate = THREE.MathUtils.lerp(7.5, 16.2, Math.min(1, absSpeed / 14.0));
+    const dragRate = 1.45;
 
     // Resolve directional pedal intent so REV/GAS brake down first before shifting gears
     let effectiveThrottle = this.controls.throttle;
