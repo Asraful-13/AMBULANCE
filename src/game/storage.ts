@@ -19,7 +19,7 @@ export function getDefaultSaveData(): SaveData {
       muted: false,
       steeringSensitivity: 1.0,
       showKeyHints: true,
-      overtakeMode: 'auto_yield',
+      overtakeMode: 'steady_lanes',
     },
   };
 }
@@ -88,7 +88,7 @@ export function loadSaveData(): SaveData {
             ? parsed.settings.showKeyHints
             : defaults.settings.showKeyHints,
         overtakeMode:
-          parsed.settings?.overtakeMode === 'siren_only' ? 'siren_only' : 'auto_yield',
+          parsed.settings?.overtakeMode === 'siren_yield' ? 'siren_yield' : 'steady_lanes',
       },
     };
   } catch {

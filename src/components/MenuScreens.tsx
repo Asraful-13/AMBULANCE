@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -31,6 +31,7 @@ import {
   getVehicleSpec,
 } from '../game/types';
 import { PWAInstallButton } from './PWAInstallButton';
+import { AmbulanceSilhouette } from './AmbulanceSilhouette';
 
 /* ── Main Menu ──────────────────────────────────────────────────────── */
 
@@ -57,204 +58,298 @@ export function MainMenu({
   onOpenGarage,
   onOpenSettings,
 }: MainMenuProps) {
+  const sliderRef = useRef<HTMLDivElement | null>(null);
+  const cardRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const dragStateRef = useRef<{
+    active: boolean;
+    startX: number;
+    startScrollLeft: number;
+    moved: boolean;
+  }>({ active: false, startX: 0, startScrollLeft: 0, moved: false });
+
   const previewIdx = Math.max(
     0,
     VEHICLE_CATALOG.findIndex((v) => v.id === previewVehicleId)
   );
   const currentSpec = VEHICLE_CATALOG[previewIdx] ?? VEHICLE_CATALOG[0];
-  const equippedSpec = getVehicleSpec(save.selectedVehicle);
   const isOwned = save.ownedVehicles.includes(currentSpec.id);
-  const isEquipped = save.selectedVehicle === currentSpec.id;
   const canAfford = save.coins >= currentSpec.price;
+  const activeColor =
+    AMBULANCE_COLORS.find((c) => c.id === save.selectedColorId) ?? AMBULANCE_COLORS[0];
 
   const stepVehicle = (dir: -1 | 1) => {
     const nextIdx = (previewIdx + dir + VEHICLE_CATALOG.length) % VEHICLE_CATALOG.length;
     onPreviewVehicle(VEHICLE_CATALOG[nextIdx].id);
   };
 
+  // Smoothly center the currently previewed ambulance card inside the horizontal slider
+  useEffect(() => {
+    const track = sliderRef.current;
+    const card = cardRefs.current[previewIdx];
+    if (!track || !card) return;
+    const targetLeft = card.offsetLeft - (track.clientWidth - card.clientWidth) / 2;
+    track.scrollTo({
+      left: Math.max(0, targetLeft),
+      behavior: 'smooth',
+    });
+  }, [previewIdx]);
+
   return (
-    <div className="fixed inset-0 z-20 flex flex-col justify-between p-4 sm:p-6 pointer-events-none">
-      {/* Top row: Brand + Points & Settings */}
-      <div className="flex items-start justify-between gap-3">
-        <div className="px-4 py-2.5 rounded-2xl bg-[#050912]/92 border border-white/15 flex items-center gap-3.5 pointer-events-auto shadow-[0_14px_34px_rgba(0,0,0,0.72),inset_0_1px_0_rgba(255,255,255,0.14)]">
+    <div className="fixed inset-0 z-20 flex flex-col justify-between p-3 sm:p-5 pointer-events-none">
+      {/* Minimal Top Bar: Brand + Points + Icon Actions */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="px-3 py-1.5 rounded-2xl bg-[#050912]/90 border border-white/15 flex items-center gap-2.5 pointer-events-auto shadow-[0_10px_28px_rgba(0,0,0,0.65)]">
           <img
             src="/ambulance-101-icon.jpg"
             alt="Ambulance 101"
             referrerPolicy="no-referrer"
-            className="w-11 h-11 sm:w-13 sm:h-13 rounded-xl object-cover border-2 border-red-500/75 shadow-lg shrink-0"
+            className="w-9 h-9 rounded-xl object-cover border border-red-500/75 shrink-0"
           />
-          <div>
-            <div className="text-[11px] font-bold text-red-400 tracking-wider uppercase">
-              Emergency Rescue Simulator
-            </div>
-            <h1 className="font-display text-xl sm:text-3xl font-bold tracking-tight text-white leading-tight">
-              Ambulance 101
-            </h1>
-            <div className="text-[11px] font-medium text-slate-300 tabular-nums">
-              Active Unit: {equippedSpec.name} · Level {currentLevel} / {TOTAL_LEVELS}
-            </div>
-          </div>
+          <h1 className="font-display text-lg sm:text-xl font-bold tracking-tight text-white">
+            Ambulance 101
+          </h1>
         </div>
 
         <div className="flex items-center gap-2 pointer-events-auto">
           <PWAInstallButton />
-          <div className="h-10 px-3.5 rounded-xl bg-[#050912]/92 border border-amber-400/35 shadow-[0_8px_22px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,255,255,0.12)] flex items-center gap-2">
-            <Coins className="w-4 h-4 text-amber-400" />
-            <span className="font-display text-base sm:text-lg font-bold tabular-nums text-amber-300">
+          <div className="h-9 px-3 rounded-xl bg-[#050912]/90 border border-amber-400/35 flex items-center gap-1.5 shadow-[0_8px_20px_rgba(0,0,0,0.55)]">
+            <Coins className="w-4 h-4 text-amber-400 shrink-0" />
+            <span className="font-display text-sm font-bold tabular-nums text-amber-300">
               {save.coins}
             </span>
           </div>
           <button
             type="button"
+            onClick={onOpenLevels}
+            className="h-9 px-3 rounded-xl bg-[#050912]/90 hover:bg-slate-800 active:scale-95 border border-white/20 text-white text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
+          >
+            <Trophy className="w-4 h-4 text-amber-300 shrink-0" />
+            <span>L{currentLevel}</span>
+          </button>
+          <button
+            type="button"
+            onClick={onOpenGarage}
+            aria-label="Colors"
+            className="h-9 px-3 rounded-xl bg-[#050912]/90 hover:bg-slate-800 active:scale-95 border border-white/20 text-white text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
+          >
+            <Wrench className="w-4 h-4 text-amber-400 shrink-0" />
+            <span className="hidden sm:inline">Colors</span>
+          </button>
+          <button
+            type="button"
             onClick={onOpenSettings}
             aria-label="Settings"
-            className="h-10 px-3 rounded-xl bg-[#050912]/94 hover:bg-slate-800 active:scale-95 border border-white/25 text-white font-semibold flex items-center gap-1.5 shadow-[0_8px_20px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,255,255,0.14)] transition cursor-pointer whitespace-nowrap"
+            className="h-9 w-9 rounded-xl bg-[#050912]/90 hover:bg-slate-800 active:scale-95 border border-white/20 text-white flex items-center justify-center transition cursor-pointer"
           >
             <Settings className="w-4 h-4 text-sky-300" />
-            <span className="hidden sm:inline text-sm">Settings</span>
           </button>
         </div>
       </div>
 
-      {/* Bottom One-by-One Ambulance Showcase & Dispatch Dock — center 3D viewport stays open */}
-      <div className="pointer-events-auto w-full max-w-5xl mx-auto rounded-2xl bg-[#050912]/94 border border-white/18 p-3 sm:p-4 shadow-[0_18px_46px_rgba(0,0,0,0.82),inset_0_1px_0_rgba(255,255,255,0.14)] flex flex-col gap-3">
-        {/* Top Dock Row: One-by-One Fleet Stepper & Numbered Selector */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5">
-          {/* Left: Prev / Next arrows + Current Design Identity */}
-          <div className="flex items-center gap-2.5 min-w-0">
+      {/* Open 3D Stage — zero text clutter, only left/right slide arrows */}
+      <div className="flex-1 pointer-events-none flex items-center justify-between px-0.5 sm:px-2">
+        <button
+          type="button"
+          onClick={() => stepVehicle(-1)}
+          aria-label="Previous ambulance"
+          className="pointer-events-auto w-11 h-16 sm:w-12 sm:h-20 rounded-2xl bg-[#050912]/80 hover:bg-slate-800 active:scale-95 border border-white/20 text-white flex items-center justify-center shadow-[0_10px_28px_rgba(0,0,0,0.65)] transition cursor-pointer"
+        >
+          <ChevronLeft className="w-6 h-6" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => stepVehicle(1)}
+          aria-label="Next ambulance"
+          className="pointer-events-auto w-11 h-16 sm:w-12 sm:h-20 rounded-2xl bg-[#050912]/80 hover:bg-slate-800 active:scale-95 border border-white/20 text-white flex items-center justify-center shadow-[0_10px_28px_rgba(0,0,0,0.65)] transition cursor-pointer"
+        >
+          <ChevronRight className="w-6 h-6" />
+        </button>
+      </div>
+
+      {/* Bottom Clean Visual Ambulance Slider */}
+      <div className="pointer-events-auto w-full max-w-5xl mx-auto flex flex-col items-center gap-2.5">
+        {/* Compact Primary Action Above Slider */}
+        <div className="flex items-center gap-2.5">
+          {isOwned ? (
             <button
               type="button"
-              onClick={() => stepVehicle(-1)}
-              aria-label="Previous ambulance"
-              className="w-10 h-10 rounded-xl bg-slate-900 hover:bg-slate-800 active:scale-95 border border-white/20 text-white flex items-center justify-center shrink-0 cursor-pointer transition"
+              onClick={onPlayQuick}
+              className="h-11 px-7 rounded-xl bg-gradient-to-b from-red-500 to-red-700 hover:from-red-400 hover:to-red-600 active:scale-95 border border-red-300/80 text-white font-display text-base sm:text-lg font-bold tracking-wide flex items-center gap-2 shadow-[0_12px_28px_rgba(220,38,38,0.55),inset_0_1px_0_rgba(255,255,255,0.28)] transition cursor-pointer whitespace-nowrap"
             >
-              <ChevronLeft className="w-5 h-5" />
+              <Play className="w-4 h-4 fill-current" />
+              <span>DRIVE</span>
             </button>
-
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="font-display text-base sm:text-lg font-bold text-white leading-tight truncate">
-                  {String(currentSpec.order).padStart(2, '0')}. {currentSpec.name}
-                </span>
-                <span
-                  className={`text-xs font-semibold whitespace-nowrap ${
-                    isEquipped
-                      ? 'text-emerald-300'
-                      : isOwned
-                      ? 'text-sky-300'
-                      : canAfford
-                      ? 'text-amber-300'
-                      : 'text-slate-400'
-                  }`}
-                >
-                  · {isEquipped ? 'Equipped' : isOwned ? 'Unlocked' : `Unlock ${currentSpec.price} Pts`}
-                </span>
-              </div>
-              <div className="text-xs text-slate-300 mt-0.5 truncate tabular-nums">
-                {currentSpec.designSummary} · Speed {currentSpec.speedStat} · Handling {currentSpec.handlingStat} · Armor {currentSpec.durabilityStat}
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => stepVehicle(1)}
-              aria-label="Next ambulance"
-              className="w-10 h-10 rounded-xl bg-slate-900 hover:bg-slate-800 active:scale-95 border border-white/20 text-white flex items-center justify-center shrink-0 cursor-pointer transition"
-            >
-              <ChevronRight className="w-5 h-5" />
-            </button>
-          </div>
-
-          {/* Right: Interactive One-by-One Slot Tabs (1 .. 8) */}
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 shrink-0">
-            {VEHICLE_CATALOG.map((v) => {
-              const active = v.id === currentSpec.id;
-              const unlocked = save.ownedVehicles.includes(v.id);
-              return (
-                <button
-                  key={v.id}
-                  type="button"
-                  title={`${v.order}. ${v.name}`}
-                  onClick={() => onPreviewVehicle(v.id)}
-                  className={`h-9 min-w-[36px] px-2 rounded-lg border text-xs font-display font-bold tabular-nums flex items-center justify-center gap-1 transition cursor-pointer shrink-0 ${
-                    active
-                      ? 'bg-red-600 border-red-300 text-white shadow-[0_0_12px_rgba(220,38,38,0.5)]'
-                      : unlocked
-                      ? 'bg-slate-900 border-emerald-400/45 text-emerald-200 hover:bg-slate-800'
-                      : 'bg-slate-900/70 border-white/15 text-slate-400 hover:bg-slate-800 hover:text-slate-200'
-                  }`}
-                >
-                  <span>{v.order}</span>
-                  {!unlocked && <Lock className="w-3 h-3 shrink-0" />}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Bottom Dock Row: Dispatch Play / Unlock CTA + Levels (1-1000) + Garage */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-white/12">
-          <div className="flex flex-wrap items-center gap-2">
-            {isOwned ? (
+          ) : (
+            <>
+              <button
+                type="button"
+                disabled={!canAfford}
+                onClick={() => onUnlockOrSelectVehicle(currentSpec.id)}
+                className={`h-11 px-6 rounded-xl border font-display text-base font-bold flex items-center gap-2 transition whitespace-nowrap ${
+                  canAfford
+                    ? 'bg-gradient-to-b from-amber-400 to-amber-600 hover:from-amber-300 hover:to-amber-500 active:scale-95 border-amber-200 text-slate-950 shadow-[0_10px_24px_rgba(245,158,11,0.45)] cursor-pointer'
+                    : 'bg-[#050912]/90 border-white/20 text-slate-400 cursor-not-allowed'
+                }`}
+              >
+                <Lock className="w-4 h-4" />
+                <span>{currentSpec.price}</span>
+              </button>
               <button
                 type="button"
                 onClick={onPlayQuick}
-                className="h-11 px-6 rounded-xl bg-gradient-to-b from-red-500 to-red-700 hover:from-red-400 hover:to-red-600 active:scale-95 border border-red-300/70 text-white font-display text-base sm:text-lg font-bold flex items-center gap-2 shadow-[0_10px_24px_rgba(220,38,38,0.5),inset_0_1px_0_rgba(255,255,255,0.28)] transition cursor-pointer whitespace-nowrap"
+                className="h-11 px-5 rounded-xl bg-gradient-to-b from-red-500 to-red-700 hover:from-red-400 hover:to-red-600 active:scale-95 border border-red-300/75 text-white font-display text-base font-bold flex items-center gap-1.5 shadow-[0_10px_24px_rgba(220,38,38,0.45)] transition cursor-pointer whitespace-nowrap"
               >
                 <Play className="w-4 h-4 fill-current" />
-                <span>Play Level {currentLevel}</span>
+                <span>DRIVE</span>
               </button>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  disabled={!canAfford}
-                  onClick={() => onUnlockOrSelectVehicle(currentSpec.id)}
-                  className={`h-11 px-5 rounded-xl border font-display text-sm sm:text-base font-bold flex items-center gap-2 transition whitespace-nowrap ${
-                    canAfford
-                      ? 'bg-gradient-to-b from-amber-400 to-amber-600 hover:from-amber-300 hover:to-amber-500 active:scale-95 border-amber-200 text-slate-950 shadow-[0_8px_20px_rgba(245,158,11,0.4)] cursor-pointer'
-                      : 'bg-slate-900 border-white/15 text-slate-400 cursor-not-allowed'
+            </>
+          )}
+        </div>
+
+        {/* Pure Ambulance Slider Track */}
+        <div className="w-full rounded-2xl bg-[#050912]/90 border border-white/15 p-2.5 shadow-[0_18px_46px_rgba(0,0,0,0.84)] flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => stepVehicle(-1)}
+            aria-label="Slide left"
+            className="hidden sm:flex w-8 h-24 rounded-xl bg-slate-900/90 hover:bg-slate-800 active:scale-95 border border-white/15 text-white items-center justify-center shrink-0 cursor-pointer transition"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+
+          <div
+            ref={sliderRef}
+            onWheel={(e) => {
+              if (!sliderRef.current) return;
+              if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+                sliderRef.current.scrollLeft += e.deltaY;
+              }
+            }}
+            onPointerDown={(e) => {
+              if (e.pointerType !== 'mouse' || !sliderRef.current) return;
+              dragStateRef.current = {
+                active: true,
+                startX: e.clientX,
+                startScrollLeft: sliderRef.current.scrollLeft,
+                moved: false,
+              };
+            }}
+            onPointerMove={(e) => {
+              if (!dragStateRef.current.active || !sliderRef.current) return;
+              const dx = e.clientX - dragStateRef.current.startX;
+              if (Math.abs(dx) > 6) {
+                dragStateRef.current.moved = true;
+              }
+              if (dragStateRef.current.moved) {
+                sliderRef.current.scrollLeft = dragStateRef.current.startScrollLeft - dx;
+              }
+            }}
+            onPointerUp={() => {
+              dragStateRef.current.active = false;
+              setTimeout(() => {
+                dragStateRef.current.moved = false;
+              }, 0);
+            }}
+            onPointerCancel={() => {
+              dragStateRef.current.active = false;
+              dragStateRef.current.moved = false;
+            }}
+            className="flex-1 flex flex-nowrap items-stretch gap-2.5 overflow-x-auto snap-x snap-mandatory no-scrollbar scroll-smooth cursor-grab active:cursor-grabbing"
+          >
+            {VEHICLE_CATALOG.map((v, idx) => {
+              const owned = save.ownedVehicles.includes(v.id);
+              const equipped = save.selectedVehicle === v.id;
+              const previewing = previewVehicleId === v.id;
+              const affordable = save.coins >= v.price;
+
+              return (
+                <div
+                  key={v.id}
+                  ref={(el) => {
+                    cardRefs.current[idx] = el;
+                  }}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => {
+                    if (dragStateRef.current.moved) return;
+                    onPreviewVehicle(v.id);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onPreviewVehicle(v.id);
+                    }
+                  }}
+                  className={`w-[152px] sm:w-[170px] rounded-xl border px-2.5 py-2 flex flex-col items-center justify-between gap-1 transition cursor-pointer shrink-0 snap-center select-none ${
+                    previewing && equipped
+                      ? 'bg-emerald-950/85 border-emerald-400 shadow-[0_0_16px_rgba(16,185,129,0.34)]'
+                      : previewing
+                      ? 'bg-slate-800/95 border-amber-400 shadow-[0_0_16px_rgba(251,191,36,0.3)]'
+                      : equipped
+                      ? 'bg-emerald-950/55 border-emerald-500/60 hover:bg-emerald-950/75'
+                      : owned
+                      ? 'bg-slate-900/92 border-white/22 hover:bg-slate-800/90'
+                      : 'bg-slate-950/92 border-white/12 hover:bg-slate-900'
                   }`}
                 >
-                  <Coins className="w-4 h-4" />
-                  <span>
-                    {canAfford
-                      ? `Unlock · ${currentSpec.price} Pts`
-                      : `Need ${currentSpec.price} Pts (${currentSpec.price - save.coins} more)`}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={onPlayQuick}
-                  className="h-11 px-4 rounded-xl bg-gradient-to-b from-red-600 to-red-700 hover:from-red-500 hover:to-red-600 active:scale-95 border border-red-400/60 text-white font-semibold text-sm flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
-                >
-                  <Play className="w-4 h-4 fill-current" />
-                  <span>Play L{currentLevel} ({equippedSpec.name})</span>
-                </button>
-              </>
-            )}
+                  {/* Top corner status: Check if equipped, or Lock + price */}
+                  <div className="w-full flex items-center justify-between text-[10px] font-bold tabular-nums">
+                    <span className="text-slate-400">#{v.order}</span>
+                    {equipped ? (
+                      <Check className="w-3.5 h-3.5 text-emerald-400 stroke-[3]" />
+                    ) : owned ? (
+                      <span className="w-2 h-2 rounded-full bg-sky-400" />
+                    ) : (
+                      <span
+                        className={`flex items-center gap-0.5 ${
+                          affordable ? 'text-amber-300' : 'text-slate-400'
+                        }`}
+                      >
+                        <Lock className="w-3 h-3" />
+                        <span>{v.price}</span>
+                      </span>
+                    )}
+                  </div>
 
-            <button
-              type="button"
-              onClick={onOpenLevels}
-              className="h-11 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 active:scale-95 border border-white/25 text-white text-sm font-semibold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
-            >
-              <span>Levels (1–{TOTAL_LEVELS})</span>
-            </button>
+                  {/* Visual Ambulance Artwork */}
+                  <AmbulanceSilhouette
+                    vehicleId={v.id}
+                    bodyHex={activeColor.hex}
+                    accentHex={activeColor.accentHex}
+                    locked={!owned}
+                  />
 
-            <button
-              type="button"
-              onClick={onOpenGarage}
-              className="h-11 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 active:scale-95 border border-white/25 text-white text-sm font-semibold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
-            >
-              <Wrench className="w-4 h-4 text-amber-400" />
-              <span>Garage & Colors</span>
-            </button>
+                  {/* Short Ambulance Name (or direct Unlock button if affordable) */}
+                  {!owned && affordable ? (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onUnlockOrSelectVehicle(v.id);
+                      }}
+                      className="w-full h-6 rounded-lg bg-gradient-to-b from-amber-400 to-amber-600 hover:from-amber-300 hover:to-amber-500 text-slate-950 text-[11px] font-display font-bold truncate px-1.5 cursor-pointer"
+                    >
+                      Unlock · {v.price}
+                    </button>
+                  ) : (
+                    <div className="w-full text-center font-display text-xs font-bold text-white truncate">
+                      {v.name}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
 
-          <div className="hidden lg:block text-xs text-slate-400 whitespace-nowrap">
-            Drag to rotate 3D view · Earn points in missions to unlock all 8 ambulances
-          </div>
+          <button
+            type="button"
+            onClick={() => stepVehicle(1)}
+            aria-label="Slide right"
+            className="hidden sm:flex w-8 h-24 rounded-xl bg-slate-900/90 hover:bg-slate-800 active:scale-95 border border-white/15 text-white items-center justify-center shrink-0 cursor-pointer transition"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
         </div>
       </div>
     </div>
@@ -866,37 +961,37 @@ export function SettingsScreen({ settings, onUpdate, onResetSave, onBack }: Sett
           {/* Traffic Lanes & Overtake Assist */}
           <div>
             <div className="flex items-center justify-between text-sm text-slate-200 mb-1.5">
-              <span className="font-semibold">Traffic Overtake Assist</span>
+              <span className="font-semibold">Traffic Lane Behavior</span>
               <span className="text-[11px] font-semibold text-emerald-300">
-                {settings.overtakeMode === 'auto_yield' ? 'Auto Clear' : 'Siren / Pass'}
+                {settings.overtakeMode === 'steady_lanes' ? 'Steady Lanes' : 'Siren Pull-Aside'}
               </span>
             </div>
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
-                onClick={() => onUpdate({ overtakeMode: 'auto_yield' })}
+                onClick={() => onUpdate({ overtakeMode: 'steady_lanes' })}
                 className={`py-2 px-2.5 rounded-lg border text-xs font-semibold cursor-pointer leading-tight ${
-                  settings.overtakeMode === 'auto_yield'
+                  settings.overtakeMode === 'steady_lanes'
                     ? 'bg-emerald-600 border-emerald-400 text-white shadow'
                     : 'bg-slate-800 border-white/15 text-slate-300 hover:bg-slate-700'
                 }`}
               >
-                Auto Pull-Aside
+                Steady Lanes
               </button>
               <button
                 type="button"
-                onClick={() => onUpdate({ overtakeMode: 'siren_only' })}
+                onClick={() => onUpdate({ overtakeMode: 'siren_yield' })}
                 className={`py-2 px-2.5 rounded-lg border text-xs font-semibold cursor-pointer leading-tight ${
-                  settings.overtakeMode === 'siren_only'
+                  settings.overtakeMode === 'siren_yield'
                     ? 'bg-sky-600 border-sky-400 text-white shadow'
                     : 'bg-slate-800 border-white/15 text-slate-300 hover:bg-slate-700'
                 }`}
               >
-                Siren / Pass Only
+                Siren Pull-Aside
               </button>
             </div>
             <p className="text-[11px] text-slate-400 mt-1.5 leading-snug">
-              Traffic splits across Left &amp; Right lanes; buses and cars pull aside so your ambulance can overtake.
+              Steady Lanes keeps cars straight in Left &amp; Right lanes without swerving; Siren Pull-Aside gently eases right-lane cars toward the curb on Siren or PASS.
             </p>
           </div>
 

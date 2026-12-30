@@ -40,6 +40,15 @@
   }
 }
 
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 /* Custom sleek range slider for Settings */
 input[type='range'].game-slider {
   -webkit-appearance: none;

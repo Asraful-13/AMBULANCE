@@ -18,7 +18,7 @@ export type SteeringMode = 'buttons' | 'wheel' | 'tilt';
 
 export type IndicatorState = 'off' | 'left' | 'right';
 
-export type TrafficOvertakeMode = 'auto_yield' | 'siren_only';
+export type TrafficOvertakeMode = 'steady_lanes' | 'siren_yield';
 
 export type VehicleId =
   | 'ambulance_4w'
